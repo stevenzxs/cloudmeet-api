@@ -1,0 +1,33 @@
+package com.jitsimeet.api.auth;
+
+import com.jitsimeet.api.auth.dto.UserProfileResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.beans.factory.annotation.Value;
+
+@RestController
+@RequestMapping("/auth")
+public class AuthController {
+    public record LoginRequest(@NotBlank String account, @NotBlank String password) { }
+    private final AuthService auth;
+    private final SessionCookieService cookies;
+    private final long sessionSeconds;
+    public AuthController(AuthService auth, SessionCookieService cookies, @Value("${app.auth.session-seconds:43200}") long sessionSeconds) { this.auth=auth; this.cookies=cookies; this.sessionSeconds=sessionSeconds; }
+    @PostMapping("/login")
+    public UserProfileResponse login(@Valid @RequestBody LoginRequest body, HttpServletResponse response) {
+        try { var result=auth.login(body.account(),body.password()); cookies.set(response,result.sessionId(),sessionSeconds); return result.profile(); }
+        catch (LoginRateLimiter.RateLimitedException e) { throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Login temporarily unavailable"); }
+        catch (AuthService.AuthenticationFailedException e) { throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Invalid account or password"); }
+    }
+    @PostMapping("/logout")
+    public void logout(HttpServletRequest request, HttpServletResponse response) { auth.logout(cookies.read(request)); cookies.clear(response); }
+    @GetMapping("/me")
+    public UserProfileResponse me(HttpServletRequest request) {
+        return auth.current(cookies.read(request)).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+    }
+}

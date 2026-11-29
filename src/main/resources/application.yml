@@ -14,6 +14,16 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  security:
+    user:
+      name: disabled
+      password: disabled
+
+app:
+  auth:
+    session-seconds: ${AUTH_SESSION_SECONDS:43200}
+    login-max-failures: ${AUTH_LOGIN_MAX_FAILURES:10}
+    login-window-seconds: ${AUTH_LOGIN_WINDOW_SECONDS:300}
 
 mybatis-plus:
   type-handlers-package: com.jitsimeet.api.config.typehandler

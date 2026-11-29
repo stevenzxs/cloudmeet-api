@@ -25,6 +25,9 @@ public class UserMapper {
     public Optional<UserAccount> findByNormalizedAccount(String normalizedAccount) {
         return jdbc.query("SELECT * FROM user_account WHERE normalized_account = ?", rowMapper, normalizedAccount).stream().findFirst();
     }
+    public Optional<UserAccount> findById(java.util.UUID id) {
+        return jdbc.query("SELECT * FROM user_account WHERE id = ?", rowMapper, id).stream().findFirst();
+    }
 
     public int countByNormalizedAccount(String normalizedAccount) {
         return jdbc.queryForObject("SELECT count(*) FROM user_account WHERE normalized_account = ?", Integer.class, normalizedAccount);

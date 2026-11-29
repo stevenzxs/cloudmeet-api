@@ -42,6 +42,13 @@ public class UserService {
     }
 
     public Optional<UserAccount> findByNormalizedAccount(String account) { return mapper.findByNormalizedAccount(normalizeAccount(account)); }
+    public Optional<UserAccount> findById(UUID id) { return mapper.findById(id); }
+
+    public boolean matchesPassword(String rawPassword, String passwordHash) {
+        return rawPassword != null && passwordHash != null && passwordEncoder.matches(rawPassword, passwordHash);
+    }
+
+    public com.jitsimeet.api.auth.dto.UserProfileResponse profile(UserAccount user) { return toProfile(user); }
 
     public static String normalizeAccount(String account) { return account.trim().toLowerCase(Locale.ROOT); }
 

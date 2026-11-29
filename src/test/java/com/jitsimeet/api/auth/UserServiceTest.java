@@ -31,6 +31,7 @@ class UserServiceTest {
     void setUp() {
         var dataSource = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
         Flyway.configure().dataSource(dataSource).load().migrate();
+        new org.springframework.jdbc.core.JdbcTemplate(dataSource).update("TRUNCATE TABLE admin_audit, user_session, user_account CASCADE");
         mapper = new UserMapper(dataSource);
         service = new UserService(mapper);
     }
