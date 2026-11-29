@@ -6,6 +6,7 @@ CREATE TABLE meeting (
     display_name TEXT,
     host_key TEXT,
     creator_id TEXT,
+    ownership_source TEXT NOT NULL DEFAULT 'NATIVE',
     scheduled_start_time TIMESTAMPTZ NOT NULL,
     scheduled_end_time TIMESTAMPTZ NOT NULL,
     started_at TIMESTAMPTZ,

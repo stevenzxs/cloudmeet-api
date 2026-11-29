@@ -33,6 +33,20 @@ class PostgresSchemaIntegrationTest {
             "meeting_host_authority", "creator_host_reclaim", "host_transfer_recovery_audit", "meeting_banner",
             "user_account", "user_session", "admin_audit")), "all baseline tables must be migrated");
 
+        Set<String> meetingColumns = jdbc.queryForList(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'meeting'",
+            String.class).stream().collect(Collectors.toSet());
+        assertTrue(meetingColumns.containsAll(Set.of("creator_id", "ownership_source")),
+            "legacy creator identity and explicit migration ownership provenance must coexist");
+
+        jdbc.update("INSERT INTO meeting(id, room_name, subject, scheduled_start_time, scheduled_end_time, status, join_url, created_at, creator_id, ownership_source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "legacy-owner", "legacy-room", "legacy subject", Timestamp.from(Instant.parse("2026-11-29T12:34:56Z")),
+            Timestamp.from(Instant.parse("2026-11-29T13:34:56Z")), "ENDED", "", Timestamp.from(Instant.parse("2026-11-29T12:34:56Z")),
+            "admin-id", "LEGACY_MIGRATION");
+        var provenance = jdbc.queryForMap("SELECT creator_id, ownership_source FROM meeting WHERE id = 'legacy-owner'");
+        assertEquals("admin-id", provenance.get("creator_id"));
+        assertEquals("LEGACY_MIGRATION", provenance.get("ownership_source"));
+
         Set<String> indexes = jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'", String.class)
             .stream().collect(Collectors.toSet());
         assertTrue(indexes.contains("uk_meeting_room_name"));
