@@ -1,0 +1,48 @@
+package com.jitsimeet.api.auth;
+
+import com.jitsimeet.api.auth.dto.RegisterRequest;
+import com.jitsimeet.api.auth.dto.UserProfileResponse;
+import jakarta.validation.Valid;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+
+@Service
+public class UserService {
+    private final UserMapper mapper;
+    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder(AuthProperties.BCRYPT_WORK_FACTOR);
+
+    public UserService(UserMapper mapper) { this.mapper = mapper; }
+
+    @Transactional
+    public UserProfileResponse register(@Valid RegisterRequest request) {
+        var account = request.account().trim();
+        var englishName = request.englishName().trim();
+        var chineseName = request.chineseName().trim();
+        if (account.isEmpty() || account.length() > AuthProperties.ACCOUNT_MAX_LENGTH ||
+            !account.matches(AuthProperties.ACCOUNT_PATTERN) || request.password().length() < 12 ||
+            request.password().length() > AuthProperties.PASSWORD_MAX_LENGTH || englishName.isEmpty() || chineseName.isEmpty() ||
+            englishName.length() > AuthProperties.NAME_MAX_LENGTH || chineseName.length() > AuthProperties.NAME_MAX_LENGTH) {
+            throw new IllegalArgumentException("Registration fields are invalid");
+        }
+        var user = new UserAccount();
+        user.setId(UUID.randomUUID()); user.setAccount(account); user.setNormalizedAccount(normalizeAccount(account));
+        user.setPasswordHash(passwordEncoder.encode(request.password())); user.setEnglishName(englishName); user.setChineseName(chineseName);
+        user.setStatus(UserStatus.PENDING); user.setRole(UserRole.USER);
+        mapper.insert(user);
+        return toProfile(mapper.findByNormalizedAccount(user.getNormalizedAccount()).orElseThrow());
+    }
+
+    public Optional<UserAccount> findByNormalizedAccount(String account) { return mapper.findByNormalizedAccount(normalizeAccount(account)); }
+
+    public static String normalizeAccount(String account) { return account.trim().toLowerCase(Locale.ROOT); }
+
+    private UserProfileResponse toProfile(UserAccount user) {
+        return new UserProfileResponse(user.getId(), user.getAccount(), user.getEnglishName(), user.getChineseName(),
+            user.getStatus(), user.getRole(), user.getCreatedAt());
+    }
+}
