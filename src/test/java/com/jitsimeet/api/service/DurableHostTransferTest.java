@@ -66,7 +66,7 @@ class DurableHostTransferTest {
         assertFalse(new HostAuthorityFence(jdbc).isActive("765432198"));
         assertFalse(business.isBannerWritable("765432198", next.hostKey()));
         assertThrows(ResponseStatusException.class,
-                () -> business.hostToken("765432198", new HostTokenRequest(next.hostKey(), "新主持人")));
+                () -> business.hostToken("765432198", new HostTokenRequest(next.hostKey(), "新主持人"), approvedUser()));
         service.complete("765432198", "op-fence", "b@test/session", "instance-one");
         assertEquals("ACTIVE", service.status("765432198").state());
         assertTrue(roleCheck.check(ROLE_CHECK_SECRET,
@@ -167,6 +167,11 @@ class DurableHostTransferTest {
                 + "\n" + expectedInstance + "\n" + instance + "\n" + nonce;
         return Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(mac.doFinal(message.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static com.jitsimeet.api.auth.UserAccount approvedUser() {
+        var user = new com.jitsimeet.api.auth.UserAccount(); user.setId(java.util.UUID.randomUUID());
+        user.setStatus(com.jitsimeet.api.auth.UserStatus.APPROVED); user.setEnglishName("测试用户"); return user;
     }
 
     @Test void expiredReceiptCannotReturnCredential() {

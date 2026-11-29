@@ -42,8 +42,7 @@ class HostTokenAuthorizationTest {
 
     @Test
     void rejectsNullRequest() {
-        ApiException error = assertThrows(ApiException.class, () -> service.hostToken(ROOM, null));
-        assertEquals(ApiErrorCode.HOST_KEY_INVALID.getCode(), error.getCode());
+        assertThrows(IllegalStateException.class, () -> service.hostToken(ROOM, null));
         verifyNoInteractions(tokens);
     }
 
@@ -69,22 +68,24 @@ class HostTokenAuthorizationTest {
     @Test
     void issuesTokenOnlyForValidKey() {
         HostTokenResponse response = new HostTokenResponse("signed-token", Instant.now().plusSeconds(60));
-        when(tokens.issueHostToken(meeting, "主持人")).thenReturn(response);
-        assertSame(response, service.hostToken(ROOM, new HostTokenRequest(" " + KEY + " ", "主持人")));
-        verify(tokens).issueHostToken(meeting, "主持人");
+        var user = approvedUser();
+        when(tokens.issueHostToken(meeting, user, JitsiTokenService.HostCredentialEvidence.validatedFor(ROOM))).thenReturn(response);
+        assertSame(response, service.hostToken(ROOM, new HostTokenRequest(" " + KEY + " ", "spoofed"), user));
+        verify(tokens).issueHostToken(meeting, user, JitsiTokenService.HostCredentialEvidence.validatedFor(ROOM));
     }
 
     @Test
     void preservesExistingScheduledEarlyJoinPolicy() {
         meeting = new Meeting(ROOM, "会议", "", "主持人", KEY, "creator",
                 Instant.now().plusSeconds(600), Instant.now().plusSeconds(3600), Meeting.STATUS_SCHEDULED);
-        service.hostToken(ROOM, new HostTokenRequest(KEY, "主持人"));
-        verify(tokens).issueHostToken(meeting, "主持人");
+        var user = approvedUser();
+        service.hostToken(ROOM, new HostTokenRequest(KEY, "主持人"), user);
+        verify(tokens).issueHostToken(meeting, user, JitsiTokenService.HostCredentialEvidence.validatedFor(ROOM));
     }
 
     private void assertRejected(String key, ApiErrorCode expected) {
         ApiException error = assertThrows(ApiException.class,
-                () -> service.hostToken(ROOM, new HostTokenRequest(key, "主持人")));
+                 () -> service.hostToken(ROOM, new HostTokenRequest(key, "主持人"), approvedUser()));
         assertEquals(expected.getCode(), error.getCode());
         verifyNoInteractions(tokens);
     }
@@ -92,5 +93,9 @@ class HostTokenAuthorizationTest {
     private Meeting meeting(String status, String key, Instant end) {
         return new Meeting(ROOM, "会议", "", "主持人", key, "creator",
                 Instant.now().minusSeconds(60), end, status);
+    }
+    private com.jitsimeet.api.auth.UserAccount approvedUser() {
+        var user = new com.jitsimeet.api.auth.UserAccount(); user.setId(java.util.UUID.randomUUID());
+        user.setStatus(com.jitsimeet.api.auth.UserStatus.APPROVED); user.setEnglishName("主持人"); return user;
     }
 }

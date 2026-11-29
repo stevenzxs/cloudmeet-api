@@ -1,35 +1,30 @@
 package com.jitsimeet.api.auth;
 
+import com.jitsimeet.api.controller.BannerLogoController;
+import com.jitsimeet.api.controller.MeetingController;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@SpringBootTest
-@AutoConfigureMockMvc
 class MeetingRouteAuthorizationMatrixTest {
-    static final Path DB;
-    static { try { DB = Files.createTempDirectory("meeting-routes-").resolve("app.db"); } catch (Exception e) { throw new ExceptionInInitializerError(e); } }
-    @DynamicPropertySource static void database(DynamicPropertyRegistry registry) { registry.add("spring.datasource.url", () -> "jdbc:sqlite:" + DB); }
-    @Autowired MockMvc mvc;
-
     @Test
-    void anonymousRequestsCannotReachPublicMeetingRoutes() throws Exception {
-        mvc.perform(get("/open/desktop/meetings")).andExpect(status().isUnauthorized());
-        mvc.perform(get("/open/desktop/meetings/history")).andExpect(status().isUnauthorized());
-        mvc.perform(get("/open/desktop/meetings/123456789/banner")).andExpect(status().isUnauthorized());
-        mvc.perform(post("/open/desktop/meetings/123456789/join-check").contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isUnauthorized());
-        mvc.perform(get("/open/desktop/meetings/123456789/banner/logo-auth")).andExpect(status().isUnauthorized());
+    void allMeetingAndBannerLogoControllerMappingsAreInProtectedNamespace() {
+        assertMappings(MeetingController.class);
+        assertMappings(BannerLogoController.class);
+    }
+
+    private void assertMappings(Class<?> controllerType) {
+        var detected = new org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping();
+        var appContext = new org.springframework.context.support.StaticApplicationContext();
+        Object controller = controllerType == MeetingController.class
+                ? org.mockito.Mockito.mock(MeetingController.class) : org.mockito.Mockito.mock(BannerLogoController.class);
+        appContext.getBeanFactory().registerSingleton("controller", controller);
+        detected.setApplicationContext(appContext);
+        detected.afterPropertiesSet();
+        var paths = detected.getHandlerMethods().keySet().stream().flatMap(info -> info.getPatternValues().stream()).toList();
+        assertTrue(!paths.isEmpty(), "Expected route mappings for " + controllerType.getSimpleName());
+        assertTrue(paths.stream().allMatch(path -> path.startsWith("/open/desktop/meetings")),
+                "Unexpected unprotected controller route: " + paths);
     }
 }

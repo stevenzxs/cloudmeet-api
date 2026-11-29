@@ -83,13 +83,14 @@ public class MeetingService {
      * @param request 创建请求
      * @return 会议响应
      */
-    @Transactional
+    @Deprecated
     public MeetingResponse createInstant(MeetingRequest request) {
-        return createInstant(request, null);
+        throw new IllegalStateException("Authenticated user is required to create a meeting");
     }
 
     @Transactional
     public MeetingResponse createInstant(MeetingRequest request, UserAccount owner) {
+        requireUser(owner);
         Instant start = Instant.now();
         Meeting meeting = buildMeeting(request, start, Meeting.STATUS_RUNNING, owner);
         meetingMapper.insert(meeting);
@@ -103,13 +104,14 @@ public class MeetingService {
      * @param request 预约请求
      * @return 会议响应
      */
-    @Transactional
+    @Deprecated
     public MeetingResponse schedule(MeetingRequest request) {
-        return schedule(request, null);
+        throw new IllegalStateException("Authenticated user is required to schedule a meeting");
     }
 
     @Transactional
     public MeetingResponse schedule(MeetingRequest request, UserAccount owner) {
+        requireUser(owner);
         if (request.scheduledStartTime() == null || request.scheduledStartTime().isBefore(Instant.now())) {
             throw new ApiException(ApiErrorCode.INVALID_PARAM, "预约开始时间必须晚于当前时间");
         }
@@ -226,20 +228,20 @@ public class MeetingService {
      * @param request  主持人令牌请求
      * @return 主持人 JWT
      */
-    @Transactional(readOnly = true)
+    @Deprecated
     public HostTokenResponse hostToken(String roomName, HostTokenRequest request) {
-        return hostToken(roomName, request, null);
+        throw new IllegalStateException("Authenticated user is required to issue a host token");
     }
 
     @Transactional(readOnly = true)
     public HostTokenResponse hostToken(String roomName, HostTokenRequest request, UserAccount user) {
+        requireUser(user);
         hostAuthorityFence.requireActive(roomName);
         Meeting meeting = meetingMapper.findByRoomName(roomName)
                 .orElseThrow(() -> new ApiException(ApiErrorCode.MEETING_NOT_FOUND));
         assertHostKey(meeting, request == null ? null : request.hostKey());
         assertJoinable(meeting);
-        return user == null ? jitsiTokenService.issueHostToken(meeting, request.displayName())
-                : jitsiTokenService.issueHostToken(meeting, user);
+        return jitsiTokenService.issueHostToken(meeting, user, JitsiTokenService.HostCredentialEvidence.validatedFor(roomName));
     }
 
     /**
@@ -322,6 +324,11 @@ public class MeetingService {
 
     private void requireAuthorizedWrite(int affected) {
         if (affected != 1) throw new ApiException(ApiErrorCode.HOST_KEY_INVALID);
+    }
+
+    private void requireUser(UserAccount user) {
+        if (user == null || user.getId() == null || user.getStatus() != com.jitsimeet.api.auth.UserStatus.APPROVED)
+            throw new IllegalStateException("Approved authenticated user is required");
     }
 
     private Meeting buildMeeting(MeetingRequest request, Instant start, String status, UserAccount owner) {

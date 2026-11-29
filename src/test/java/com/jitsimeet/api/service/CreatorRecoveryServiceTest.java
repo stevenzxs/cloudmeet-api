@@ -31,7 +31,7 @@ class CreatorRecoveryServiceTest {
 
     @Test void creatorProofIsIndependentOfTransferableHostKeyAndAbsentFromResponses() {
         String key = "A".repeat(43);
-        var response = meetings.createInstant(request("654321987", "host-one", key));
+        var response = meetings.createInstant(request("654321987", "host-one", key), approvedUser());
         assertFalse(response.toString().contains(key));
         assertTrue(recovery.matches("654321987", key));
         assertFalse(recovery.matches("654321987", "B".repeat(43)));
@@ -45,17 +45,22 @@ class CreatorRecoveryServiceTest {
     }
 
     @Test void legacyMeetingCannotClaimCreatorAuthorityAndBadProofRollsBackCreation() {
-        meetings.createInstant(request("654321988", "legacy-host", null));
+        meetings.createInstant(request("654321988", "legacy-host", null), approvedUser());
         assertFalse(recovery.matches("654321988", "C".repeat(43)));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM meeting_creator_recovery WHERE room_name=?",
                 Integer.class, "654321988"));
         assertThrows(ResponseStatusException.class,
-                () -> meetings.createInstant(request("654321989", "host", "weak")));
+                () -> meetings.createInstant(request("654321989", "host", "weak"), approvedUser()));
         assertTrue(mapper.findByRoomName("654321989").isEmpty());
     }
 
     private MeetingRequest request(String room, String hostKey, String recoveryKey) {
         return new MeetingRequest(room, "测试会议", "", "主持人", hostKey, "public-creator-id",
                 recoveryKey, null, 60);
+    }
+
+    private com.jitsimeet.api.auth.UserAccount approvedUser() {
+        var user = new com.jitsimeet.api.auth.UserAccount(); user.setId(java.util.UUID.randomUUID());
+        user.setStatus(com.jitsimeet.api.auth.UserStatus.APPROVED); user.setEnglishName("主持人"); return user;
     }
 }
