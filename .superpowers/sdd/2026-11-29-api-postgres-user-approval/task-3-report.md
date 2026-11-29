@@ -2,7 +2,7 @@
 
 ## Status
 
-Implemented on `feat/api-postgres-user-approval`. Scope limited to Task 3 auth/session support; V1 migration is unchanged. Commit: pending final commit.
+Implemented on `feat/api-postgres-user-approval`. Scope limited to Task 3 auth/session support; V1 migration is unchanged. Original implementation commit: `c7bf9a3` (`feat(api): add secure approval-aware account sessions`). Review fix round 1 is recorded in the follow-up commit.
 
 ## Changes
 
@@ -14,12 +14,15 @@ Implemented on `feat/api-postgres-user-approval`. Scope limited to Task 3 auth/s
 - Login throttling configurable with `AUTH_LOGIN_MAX_FAILURES` (default 10) and `AUTH_LOGIN_WINDOW_SECONDS` (default 300). It is explicitly process-local and resets on restart; deploy one application instance or use edge-level shared throttling until distributed persistence is added.
 - Added unit tests for approved/non-approved login, rotation, throttling, expiry/revocation, cookie attributes and missing CSRF header behavior.
 - Isolated PostgreSQL user records in `UserServiceTest` setup to make the existing static Testcontainers fixture repeatable.
+- Review fix round 1: after successful credential verification, a supplied prior session cookie is looked up and revoked only when it is active and belongs to the same authenticated user; arbitrary/other-user session IDs are left untouched. `SessionAuthenticationFilter` servlet auto-registration is explicitly disabled so it executes only once in the Spring Security filter chain. Added tests for old-session revocation, foreign ID safety, chain principal availability, context cleanup and disabled servlet registration.
 
 ## Verification
 
 - `mvn -B "-Dtest=AuthControllerTest,SessionRevocationTest,AuthSecurityConfigurationTest,UserServiceTest" test` — **PASS**, 12 tests, 0 failures/errors/skips. PostgreSQL 16.6 Testcontainers started successfully; V1/V2 migrations executed.
 - Earlier `mvn -B test` — **FAIL**, 136 tests: 1 failure and 53 errors. Existing SpringBoot integration tests configured with `jdbc:sqlite:...` fail because the active application datasource/Flyway configuration uses PostgreSQL driver (example cause: `Driver org.postgresql.Driver claims to not accept jdbcUrl, jdbc:sqlite:...`). These suites are outside Task 3; not marked as passed.
 - TDD red check: targeted tests initially failed test compilation because session/auth types were missing. After implementation, targeted tests passed.
+- Review fix round 1 RED: `mvn -B "-Dtest=AuthControllerTest,AuthSecurityConfigurationTest" test` first failed with expected `Wanted but not invoked: sessionRepository.revoke(...)` for the prior session. After the fix, the final review-focused run below passed.
+- Review fix final: `mvn -B "-Dtest=AuthControllerTest,SessionRevocationTest,AuthSecurityConfigurationTest,UserServiceTest" test` — **PASS**, 14 tests, 0 failures/errors/skips; Postgres 16.6 Testcontainers started and existing migrations validated.
 
 ## Concerns / boundaries
 

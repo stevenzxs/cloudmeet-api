@@ -19,8 +19,8 @@ public class AuthController {
     private final long sessionSeconds;
     public AuthController(AuthService auth, SessionCookieService cookies, @Value("${app.auth.session-seconds:43200}") long sessionSeconds) { this.auth=auth; this.cookies=cookies; this.sessionSeconds=sessionSeconds; }
     @PostMapping("/login")
-    public UserProfileResponse login(@Valid @RequestBody LoginRequest body, HttpServletResponse response) {
-        try { var result=auth.login(body.account(),body.password()); cookies.set(response,result.sessionId(),sessionSeconds); return result.profile(); }
+    public UserProfileResponse login(@Valid @RequestBody LoginRequest body, HttpServletRequest request, HttpServletResponse response) {
+        try { var result=auth.login(body.account(),body.password(),cookies.read(request)); cookies.set(response,result.sessionId(),sessionSeconds); return result.profile(); }
         catch (LoginRateLimiter.RateLimitedException e) { throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Login temporarily unavailable"); }
         catch (AuthService.AuthenticationFailedException e) { throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Invalid account or password"); }
     }

@@ -17,17 +17,34 @@ class AuthControllerTest {
         var limiter = new LoginRateLimiter(100, 60, true);
         var service = new AuthService(users, sessions, limiter, 3600, true);
         var user = user(UserStatus.APPROVED);
+        when(sessions.findActive(anyString(), any(Instant.class))).thenAnswer(invocation -> {
+            var id=invocation.getArgument(0, String.class);
+            return id.equals("attacker-guessed-session") ? Optional.empty() : Optional.of(new SessionRepository.Session(user.getId(), Instant.now().plusSeconds(60)));
+        });
         when(users.findByNormalizedAccount("alice")).thenReturn(Optional.of(user));
         when(users.matchesPassword("secret", "hash")).thenReturn(true);
         when(users.profile(user)).thenReturn(new com.jitsimeet.api.auth.dto.UserProfileResponse(user.getId(), "alice", "Alice", "爱丽丝", UserStatus.APPROVED, UserRole.USER, Instant.now()));
 
-        var first = service.login("alice", "secret");
-        var second = service.login("alice", "secret");
+        var first = service.login("alice", "secret", null);
+        var second = service.login("alice", "secret", first.sessionId());
 
         assertNotEquals(first.sessionId(), second.sessionId());
         assertEquals(UserStatus.APPROVED, first.profile().status());
         assertFalse(first.toString().contains("hash"));
         verify(sessions, times(2)).create(anyString(), eq(user.getId()), any(Instant.class));
+        verify(sessions).revoke(eq(first.sessionId()), any(Instant.class));
+    }
+
+    @Test
+    void reLoginDoesNotRevokeSessionOwnedByAnotherUser() {
+        var users=mock(UserService.class); var sessions=mock(SessionRepository.class);
+        var user=user(UserStatus.APPROVED);
+        when(users.findByNormalizedAccount("alice")).thenReturn(Optional.of(user));
+        when(users.matchesPassword("secret","hash")).thenReturn(true);
+        when(users.profile(user)).thenReturn(new com.jitsimeet.api.auth.dto.UserProfileResponse(user.getId(),"alice","Alice","爱丽丝",UserStatus.APPROVED,UserRole.USER,Instant.now()));
+        var service=new AuthService(users,sessions,new LoginRateLimiter(10,60,true),3600,true);
+        service.login("alice","secret","attacker-guessed-session");
+        verify(sessions,never()).revoke(eq("attacker-guessed-session"),any(Instant.class));
     }
 
     @Test

@@ -10,9 +10,16 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 
 @Configuration
 public class CsrfConfiguration {
+    @Bean
+    FilterRegistrationBean<SessionAuthenticationFilter> sessionFilterServletRegistration(SessionAuthenticationFilter filter) {
+        var registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, SessionAuthenticationFilter sessionFilter, CsrfTokenRepository csrfTokenRepository) throws Exception {
         var handler=new CsrfTokenRequestAttributeHandler(); handler.setCsrfRequestAttributeName(null);

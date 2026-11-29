@@ -20,12 +20,20 @@ public class AuthService {
                        @Value("${app.auth.session-seconds:43200}") long sessionSeconds) { this(users,sessions,limiter,sessionSeconds,true); }
     AuthService(UserService users, SessionRepository sessions, LoginRateLimiter limiter, long sessionSeconds, boolean ignored) { this.users=users; this.sessions=sessions; this.limiter=limiter; this.sessionSeconds=sessionSeconds; }
     public LoginResult login(String account, String password) {
+        return login(account, password, null);
+    }
+    public LoginResult login(String account, String password, String existingSessionId) {
         limiter.check(account);
         var user = account == null ? Optional.<UserAccount>empty() : users.findByNormalizedAccount(account);
         if (user.isEmpty() || user.get().getStatus()!=UserStatus.APPROVED || !users.matchesPassword(password,user.get().getPasswordHash())) {
             limiter.recordFailure(account); throw new AuthenticationFailedException();
         }
         limiter.recordSuccess(account);
+        if (existingSessionId != null) {
+            sessions.findActive(existingSessionId, Instant.now())
+                .filter(existing -> existing.userId().equals(user.get().getId()))
+                .ifPresent(existing -> sessions.revoke(existingSessionId, Instant.now()));
+        }
         var id=SessionCookieService.newSessionId();
         sessions.create(id,user.get().getId(),Instant.now().plusSeconds(sessionSeconds));
         return new LoginResult(users.profile(user.get()),id);

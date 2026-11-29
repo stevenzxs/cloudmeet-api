@@ -6,10 +6,32 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.InvalidCsrfTokenException;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.mock.web.MockFilterChain;
+import org.mockito.Mockito;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class AuthSecurityConfigurationTest {
+    @Test
+    void securityChainFilterAuthenticatesValidSessionCookie() throws Exception {
+        var auth=Mockito.mock(AuthService.class);
+        var cookies=new SessionCookieService();
+        var profile=new com.jitsimeet.api.auth.dto.UserProfileResponse(java.util.UUID.randomUUID(),"alice","Alice","爱丽丝",UserStatus.APPROVED,UserRole.USER,java.time.Instant.now());
+        Mockito.when(auth.current("known-session")).thenReturn(java.util.Optional.of(profile));
+        var filter=new SessionAuthenticationFilter(auth,cookies);
+        var request=new MockHttpServletRequest(); request.setCookies(new jakarta.servlet.http.Cookie(SessionCookieService.COOKIE_NAME,"known-session"));
+        var response=new MockHttpServletResponse(); var chain=new MockFilterChain();
+        filter.doFilter(request,response,chain);
+        assertNotNull(chain.getRequest());
+        assertNull(SecurityContextHolder.getContext().getAuthentication(),"filter clears thread context after downstream chain");
+        // Capture the principal while the chain is executing.
+        var observingChain=(jakarta.servlet.FilterChain)(req,res)->assertEquals(profile,SecurityContextHolder.getContext().getAuthentication().getPrincipal());
+        filter.doFilter(request,response,observingChain);
+        var registration=new CsrfConfiguration().sessionFilterServletRegistration(filter);
+        assertFalse(registration.isEnabled(), "session filter must only run in Spring Security's chain");
+    }
+
     @Test
     void cookieContractsHaveExpectedFlagsAndBootstrapHeaderNames() {
         var response = new MockHttpServletResponse();
