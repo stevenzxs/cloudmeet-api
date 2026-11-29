@@ -91,6 +91,7 @@ Commit `0e32b72` (`feat(api): enforce approved-user meeting access`) on branch `
 
 ### Verification for this round
 
+- User-reported run of `mvn -B -Dtest=MeetingRouteAuthorizationMatrixTest test` — **passed**, 4 tests, 0 failures, 0 errors, 0 skipped (reported 2026-11-29).
 - `mvn -B -Dtest=MeetingRouteAuthorizationMatrixTest test` — **BUILD SUCCESS**, 4 tests, 0 failures, 0 errors, 0 skipped.
 - `mvn -B "-Dtest=MeetingRouteAuthorizationMatrixTest,MeetingServiceIdentityTest,JitsiUserTokenAuthorizationTest,HostTokenAuthorizationTest" test` — **BUILD SUCCESS**, 22 tests, 0 failures, 0 errors, 0 skipped.
 - `git diff --check` — **passed** after the round-3 test and report edits.
