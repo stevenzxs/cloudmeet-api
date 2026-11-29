@@ -79,3 +79,23 @@ Commit `0e32b72` (`feat(api): enforce approved-user meeting access`) on branch `
 - The slice verifies authenticated/approved gating and creator identity behavior over HTTP, but service methods are mocked. It does not establish database ownership checks, host-key success/failure behavior beyond allowing `logo-auth`'s independent 403 result, or full meeting lifecycle semantics.
 - The internal lifecycle/service-secret endpoint is not loaded in this MVC slice and its independent secret policy is not newly verified by this round; production policy/code was not changed.
 - No full `mvn -B test` or database-backed host-transfer/recovery suite was rerun or established green in this round. The earlier DB-context failures documented above remain unresolved.
+
+## Review fix round 3 (2026-11-29)
+
+### Changes
+
+- Replaced approved-route “not error code 40301” checks with a route-specific expected success HTTP status and a required downstream service invocation for each of the 15 routes. Identity-bearing create/schedule/host-token calls additionally verify the `UserAccount` passed to the service carries the authenticated profile UUID.
+- Retained anonymous (HTTP 403) and PENDING/REJECTED/DISABLED (HTTP 200 plus business code `40301`) checks for every route. Added an unknown-session/bad-principal case that requires HTTP 403 and verifies no meeting/logo service interaction.
+- `logo-auth` approved success requires `isBannerWritable` to be called with a known-valid host key and return HTTP 200. A separate approved principal with invalid host key is verified to reach that check and receive precisely the route's empty HTTP 403 host-key denial. Logo upload/delete require exact HTTP 204 and verify downstream service calls with the valid key; unrelated errors cannot satisfy these checks.
+- List/history spoof checks continue to require service calls with the authenticated UUID and no calls with the caller-supplied spoof ID.
+
+### Verification for this round
+
+- `mvn -B -Dtest=MeetingRouteAuthorizationMatrixTest test` — **BUILD SUCCESS**, 4 tests, 0 failures, 0 errors, 0 skipped.
+- `mvn -B "-Dtest=MeetingRouteAuthorizationMatrixTest,MeetingServiceIdentityTest,JitsiUserTokenAuthorizationTest,HostTokenAuthorizationTest" test` — **BUILD SUCCESS**, 22 tests, 0 failures, 0 errors, 0 skipped.
+- `git diff --check` — **passed** after the round-3 test and report edits.
+
+### Remaining evidence limits
+
+- HTTP tests use mocked meeting/logo services. They prove approved principals pass the controller's `CurrentUser` guard and reach the downstream service boundary, not actual DB ownership/host-key implementation or end-to-end lifecycle behavior.
+- Full-suite and DB-backed host-transfer/recovery tests are not claimed green; the previously documented database/application-context failures remain unresolved. Internal service-secret routes are not loaded by this MVC slice and their policy was not changed or newly revalidated.
