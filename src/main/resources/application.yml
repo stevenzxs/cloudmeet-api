@@ -7,14 +7,13 @@ spring:
   application:
     name: jitsi-meet-api
   datasource:
-    url: ${JITSI_MEET_DB_URL:jdbc:sqlite:data/jitsi-meet-api.sqlite.db}
-    driver-class-name: org.sqlite.JDBC
-  sql:
-    init:
-      mode: always
-      schema-locations: classpath:db/schema-sqlite.sql
-      # SQLite 的 ADD COLUMN 不支持 IF NOT EXISTS，表结构迁移语句依赖该选项幂等执行。
-      continue-on-error: true
+    url: ${JITSI_MEET_DB_URL:jdbc:postgresql://localhost:5432/jitsi_meet}
+    username: ${JITSI_MEET_DB_USERNAME:postgres}
+    password: ${JITSI_MEET_DB_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
 
 mybatis-plus:
   type-handlers-package: com.jitsimeet.api.config.typehandler
