@@ -20,6 +20,10 @@ public class UserService {
 
     @Transactional
     public UserProfileResponse register(@Valid RegisterRequest request) {
+        if (request == null || request.account() == null || request.password() == null ||
+            request.englishName() == null || request.chineseName() == null) {
+            throw new IllegalArgumentException("Registration fields are invalid");
+        }
         var account = request.account().trim();
         var englishName = request.englishName().trim();
         var chineseName = request.chineseName().trim();

@@ -8,6 +8,7 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.dao.DuplicateKeyException;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -59,7 +60,9 @@ class UserServiceTest {
     @Test
     void duplicateAccountIsCaseInsensitiveAndNamesAreNotUnique() {
         service.register(new RegisterRequest("Alice", "A-strong-password-123", "Same", "同名"));
-        assertThrows(RuntimeException.class, () -> service.register(new RegisterRequest(" ALICE ", "A-strong-password-123", "Other", "其他")));
+        var duplicate = assertThrows(DuplicateKeyException.class,
+            () -> service.register(new RegisterRequest(" ALICE ", "A-strong-password-123", "Other", "其他")));
+        assertTrue(duplicate.getMostSpecificCause().getMessage().contains("uk_user_account_normalized"));
         service.register(new RegisterRequest("bob", "A-strong-password-123", "Same", "同名"));
     }
 
@@ -69,10 +72,14 @@ class UserServiceTest {
         var successes = new AtomicInteger();
         var pool = Executors.newFixedThreadPool(2);
         try {
-            var a = pool.submit(() -> { gate.await(); try { service.register(req("Race")); successes.incrementAndGet(); } catch (RuntimeException ignored) { } return null; });
-            var b = pool.submit(() -> { gate.await(); try { service.register(req(" race ")); successes.incrementAndGet(); } catch (RuntimeException ignored) { } return null; });
+            var failures = new java.util.concurrent.ConcurrentLinkedQueue<Throwable>();
+            var a = pool.submit(() -> { registerRace(gate, successes, failures, "Race"); return null; });
+            var b = pool.submit(() -> { registerRace(gate, successes, failures, " race "); return null; });
             gate.countDown(); a.get(); b.get();
             assertEquals(1, successes.get());
+            assertEquals(1, failures.size());
+            assertInstanceOf(DuplicateKeyException.class, failures.peek());
+            assertTrue(failures.peek().getCause().getMessage().contains("uk_user_account_normalized"));
             assertEquals(1, mapper.countByNormalizedAccount("race"));
         } finally { pool.shutdownNow(); }
     }
@@ -84,4 +91,11 @@ class UserServiceTest {
     }
 
     private RegisterRequest req(String account) { return new RegisterRequest(account, "A-strong-password-123", "Name", "姓名"); }
+
+    private void registerRace(CountDownLatch gate, AtomicInteger successes,
+                              java.util.concurrent.ConcurrentLinkedQueue<Throwable> failures, String account) throws Exception {
+        gate.await();
+        try { service.register(req(account)); successes.incrementAndGet(); }
+        catch (DuplicateKeyException expected) { failures.add(expected); }
+    }
 }
