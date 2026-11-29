@@ -13,7 +13,8 @@ public class AdminUserService {
  private static final SecureRandom RANDOM=new SecureRandom();
  private final UserService users; private final UserMapper userMapper; private final AdminUserMapper adminMapper; private final SessionRepository sessions; private final AdminAuditMapper audit;
  private final org.springframework.jdbc.core.JdbcTemplate jdbc;
- public AdminUserService(UserService users, UserMapper userMapper, AdminUserMapper adminMapper, SessionRepository sessions, AdminAuditMapper audit, javax.sql.DataSource dataSource) { this.users=users; this.userMapper=userMapper; this.adminMapper=adminMapper; this.sessions=sessions; this.audit=audit; this.jdbc=new org.springframework.jdbc.core.JdbcTemplate(dataSource); }
+  @org.springframework.beans.factory.annotation.Autowired
+  public AdminUserService(UserService users, UserMapper userMapper, AdminUserMapper adminMapper, SessionRepository sessions, AdminAuditMapper audit, javax.sql.DataSource dataSource) { this.users=users; this.userMapper=userMapper; this.adminMapper=adminMapper; this.sessions=sessions; this.audit=audit; this.jdbc=new org.springframework.jdbc.core.JdbcTemplate(dataSource); }
  AdminUserService(UserService users, UserMapper userMapper, AdminUserMapper adminMapper, SessionRepository sessions, AdminAuditMapper audit, org.springframework.jdbc.core.JdbcTemplate jdbc) { this.users=users; this.userMapper=userMapper; this.adminMapper=adminMapper; this.sessions=sessions; this.audit=audit; this.jdbc=jdbc; }
  public AdminUserPageResponse list(String status,String q,int page,int size) {
   if(page<0 || size<1 || size>100) throw new IllegalArgumentException("Invalid pagination");

@@ -16,7 +16,7 @@ public record MeetingRequest(
     String password,
     String displayName,
     String hostKey,
-    String creatorId,
+    @Deprecated String creatorId,
     String creatorRecoveryKey,
     Instant scheduledStartTime,
     @Min(5) @Max(1440) Integer durationMinutes

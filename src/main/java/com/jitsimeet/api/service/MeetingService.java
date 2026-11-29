@@ -7,6 +7,7 @@ import com.jitsimeet.api.exception.ApiErrorCode;
 import com.jitsimeet.api.exception.ApiException;
 import com.jitsimeet.api.mapper.MeetingBannerMapper;
 import com.jitsimeet.api.mapper.MeetingMapper;
+import com.jitsimeet.api.auth.UserAccount;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -84,8 +85,13 @@ public class MeetingService {
      */
     @Transactional
     public MeetingResponse createInstant(MeetingRequest request) {
+        return createInstant(request, null);
+    }
+
+    @Transactional
+    public MeetingResponse createInstant(MeetingRequest request, UserAccount owner) {
         Instant start = Instant.now();
-        Meeting meeting = buildMeeting(request, start, Meeting.STATUS_RUNNING);
+        Meeting meeting = buildMeeting(request, start, Meeting.STATUS_RUNNING, owner);
         meetingMapper.insert(meeting);
         creatorRecoveryService.register(meeting.getRoomName(), request.creatorRecoveryKey());
         return toResponse(meeting);
@@ -99,10 +105,15 @@ public class MeetingService {
      */
     @Transactional
     public MeetingResponse schedule(MeetingRequest request) {
+        return schedule(request, null);
+    }
+
+    @Transactional
+    public MeetingResponse schedule(MeetingRequest request, UserAccount owner) {
         if (request.scheduledStartTime() == null || request.scheduledStartTime().isBefore(Instant.now())) {
             throw new ApiException(ApiErrorCode.INVALID_PARAM, "预约开始时间必须晚于当前时间");
         }
-        Meeting meeting = buildMeeting(request, request.scheduledStartTime(), Meeting.STATUS_SCHEDULED);
+        Meeting meeting = buildMeeting(request, request.scheduledStartTime(), Meeting.STATUS_SCHEDULED, owner);
         meetingMapper.insert(meeting);
         creatorRecoveryService.register(meeting.getRoomName(), request.creatorRecoveryKey());
         return toResponse(meeting);
@@ -217,12 +228,18 @@ public class MeetingService {
      */
     @Transactional(readOnly = true)
     public HostTokenResponse hostToken(String roomName, HostTokenRequest request) {
+        return hostToken(roomName, request, null);
+    }
+
+    @Transactional(readOnly = true)
+    public HostTokenResponse hostToken(String roomName, HostTokenRequest request, UserAccount user) {
         hostAuthorityFence.requireActive(roomName);
         Meeting meeting = meetingMapper.findByRoomName(roomName)
                 .orElseThrow(() -> new ApiException(ApiErrorCode.MEETING_NOT_FOUND));
         assertHostKey(meeting, request == null ? null : request.hostKey());
         assertJoinable(meeting);
-        return jitsiTokenService.issueHostToken(meeting, request.displayName());
+        return user == null ? jitsiTokenService.issueHostToken(meeting, request.displayName())
+                : jitsiTokenService.issueHostToken(meeting, user);
     }
 
     /**
@@ -307,7 +324,7 @@ public class MeetingService {
         if (affected != 1) throw new ApiException(ApiErrorCode.HOST_KEY_INVALID);
     }
 
-    private Meeting buildMeeting(MeetingRequest request, Instant start, String status) {
+    private Meeting buildMeeting(MeetingRequest request, Instant start, String status, UserAccount owner) {
         meetingMapper.findByRoomName(request.roomName()).ifPresent(existing -> {
             throw new ApiException(ApiErrorCode.MEETING_DUPLICATED);
         });
@@ -318,9 +335,9 @@ public class MeetingService {
                 request.roomName(),
                 request.subject().trim(),
                 normalize(request.password()),
-                normalize(request.displayName()),
+                normalize(owner == null ? request.displayName() : owner.getEnglishName()),
                 normalize(request.hostKey()),
-                normalize(request.creatorId()),
+                owner == null ? normalize(request.creatorId()) : owner.getId().toString(),
                 start,
                 end,
                 status

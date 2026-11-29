@@ -24,7 +24,9 @@ public class CsrfConfiguration {
     SecurityFilterChain securityFilterChain(HttpSecurity http, SessionAuthenticationFilter sessionFilter, CsrfTokenRepository csrfTokenRepository) throws Exception {
         var handler=new CsrfTokenRequestAttributeHandler(); handler.setCsrfRequestAttributeName(null);
         http.csrf(c -> c.csrfTokenRepository(csrfTokenRepository).csrfTokenRequestHandler(handler))
-            .authorizeHttpRequests(a -> a.requestMatchers("/admin/**").hasRole("ADMIN").anyRequest().permitAll())
+            .authorizeHttpRequests(a -> a.requestMatchers("/admin/**").hasRole("ADMIN")
+                .requestMatchers("/open/desktop/meetings", "/open/desktop/meetings/**").authenticated()
+                .anyRequest().permitAll())
             .httpBasic(b -> b.disable()).formLogin(f -> f.disable())
             .addFilterBefore(sessionFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();

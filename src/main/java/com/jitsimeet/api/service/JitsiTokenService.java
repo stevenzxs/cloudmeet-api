@@ -2,6 +2,7 @@ package com.jitsimeet.api.service;
 
 import com.jitsimeet.api.config.JitsiTokenProperties;
 import com.jitsimeet.api.domain.Meeting;
+import com.jitsimeet.api.auth.UserAccount;
 import com.jitsimeet.api.dto.HostTokenResponse;
 import com.jitsimeet.api.exception.ApiErrorCode;
 import com.jitsimeet.api.exception.ApiException;
@@ -39,6 +40,15 @@ public class JitsiTokenService {
      * @return JWT 与过期时间
      */
     public HostTokenResponse issueHostToken(Meeting meeting, String displayName) {
+        return issueHostToken(meeting, hostIdentity(meeting), displayName, true);
+    }
+
+    public HostTokenResponse issueHostToken(Meeting meeting, UserAccount user) {
+        boolean owner = user.getId() != null && user.getId().toString().equals(meeting.getCreatorId());
+        return issueHostToken(meeting, user.getId().toString(), user.getEnglishName(), owner);
+    }
+
+    private HostTokenResponse issueHostToken(Meeting meeting, String identity, String displayName, boolean moderator) {
         ensureTokenConfig();
         Instant now = Instant.now();
         Instant expiresAt = now.plus(properties.getTtlHours(), ChronoUnit.HOURS);
@@ -58,7 +68,7 @@ public class JitsiTokenService {
             + "\"room\":\"" + json(meeting.getRoomName()) + "\","
             + "\"iat\":" + nowSec + ","
             + "\"exp\":" + expSec + ","
-            + "\"context\":{\"user\":{\"id\":\"" + hostIdentity(meeting) + "\",\"name\":\"" + json(safeName) + "\",\"moderator\":true,\"affiliation\":\"owner\"}}"
+            + "\"context\":{\"user\":{\"id\":\"" + json(identity) + "\",\"name\":\"" + json(safeName) + "\",\"moderator\":" + moderator + ",\"affiliation\":\"" + (moderator ? "owner" : "member") + "\"}}"
             + "}";
         return new HostTokenResponse(sign(payload), expiresAt);
     }

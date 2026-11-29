@@ -11,6 +11,7 @@ import com.jitsimeet.api.dto.MeetingRequest;
 import com.jitsimeet.api.dto.MeetingResponse;
 import com.jitsimeet.api.dto.ParticipantPresenceRequest;
 import com.jitsimeet.api.service.MeetingService;
+import com.jitsimeet.api.auth.CurrentUser;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
 import org.springframework.http.HttpStatus;
@@ -36,14 +37,16 @@ import java.util.List;
 @RequestMapping("/open/desktop/meetings")
 public class MeetingController {
     private final MeetingService meetingService;
+    private final CurrentUser currentUser;
 
     /**
      * 注入会议服务。
      *
      * @param meetingService 会议服务
      */
-    public MeetingController(MeetingService meetingService) {
+    public MeetingController(MeetingService meetingService, CurrentUser currentUser) {
         this.meetingService = meetingService;
+        this.currentUser = currentUser;
     }
 
     /**
@@ -54,7 +57,7 @@ public class MeetingController {
      */
     @GetMapping
     public List<MeetingResponse> list(@RequestParam(required = false) String creatorId) {
-        return meetingService.listVisible(creatorId);
+        return meetingService.listVisible(currentUser.id().toString());
     }
 
     /**
@@ -65,7 +68,7 @@ public class MeetingController {
      */
     @GetMapping("/history")
     public List<MeetingResponse> history(@RequestParam(required = false) String creatorId) {
-        return meetingService.listHistory(creatorId);
+        return meetingService.listHistory(currentUser.id().toString());
     }
 
     /**
@@ -76,7 +79,7 @@ public class MeetingController {
      */
     @PostMapping
     public MeetingResponse create(@Valid @RequestBody MeetingRequest request) {
-        return meetingService.createInstant(request);
+        return meetingService.createInstant(request, currentUser.requireApproved());
     }
 
     /**
@@ -87,7 +90,7 @@ public class MeetingController {
      */
     @PostMapping("/schedule")
     public MeetingResponse schedule(@Valid @RequestBody MeetingRequest request) {
-        return meetingService.schedule(request);
+        return meetingService.schedule(request, currentUser.requireApproved());
     }
 
     /**
@@ -101,7 +104,7 @@ public class MeetingController {
         @PathVariable @Pattern(regexp = "\\d{9}") String roomName,
         @RequestHeader(value = "X-Host-Key", required = false) String hostKey
     ) {
-        meetingService.cancel(roomName, hostKey);
+        currentUser.requireApproved(); meetingService.cancel(roomName, hostKey);
     }
 
     /**
@@ -115,7 +118,7 @@ public class MeetingController {
         @PathVariable @Pattern(regexp = "\\d{9}") String roomName,
         @RequestHeader(value = "X-Host-Key", required = false) String hostKey
     ) {
-        meetingService.deleteHistory(roomName, hostKey);
+        currentUser.requireApproved(); meetingService.deleteHistory(roomName, hostKey);
     }
 
     /**
@@ -129,7 +132,7 @@ public class MeetingController {
         @PathVariable @Pattern(regexp = "\\d{9}") String roomName,
         @Valid @RequestBody EndMeetingRequest request
     ) {
-        meetingService.end(roomName, request);
+        currentUser.requireApproved(); meetingService.end(roomName, request);
     }
 
     /**
@@ -143,7 +146,7 @@ public class MeetingController {
         @PathVariable @Pattern(regexp = "\\d{9}") String roomName,
         @Valid @RequestBody ParticipantPresenceRequest request
     ) {
-        meetingService.participantJoined(roomName, request);
+        currentUser.requireApproved(); meetingService.participantJoined(roomName, request);
     }
 
     /**
@@ -158,7 +161,7 @@ public class MeetingController {
         @PathVariable @Pattern(regexp = "\\d{9}") String roomName,
         @RequestBody(required = false) JoinMeetingRequest request
     ) {
-        return meetingService.joinCheck(roomName, request);
+        currentUser.requireApproved(); return meetingService.joinCheck(roomName, request);
     }
 
     /**
@@ -173,7 +176,7 @@ public class MeetingController {
         @PathVariable @Pattern(regexp = "\\d{9}") String roomName,
         @Valid @RequestBody HostTokenRequest request
     ) {
-        return meetingService.hostToken(roomName, request);
+        return meetingService.hostToken(roomName, request, currentUser.requireApproved());
     }
 
     /**
@@ -186,7 +189,7 @@ public class MeetingController {
     public ResponseEntity<MeetingBannerResponse> banner(
         @PathVariable @Pattern(regexp = "\\d{9}") String roomName
     ) {
-        MeetingBannerResponse banner = meetingService.getBanner(roomName);
+        currentUser.requireApproved(); MeetingBannerResponse banner = meetingService.getBanner(roomName);
         return banner == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(banner);
     }
 
@@ -201,7 +204,7 @@ public class MeetingController {
         @PathVariable @Pattern(regexp = "\\d{9}") String roomName,
         @Valid @RequestBody MeetingBannerRequest request
     ) {
-        return meetingService.saveBanner(roomName, request);
+        currentUser.requireApproved(); return meetingService.saveBanner(roomName, request);
     }
 
     /** Transitional authorization route for older Web builds using DAV.
@@ -211,7 +214,7 @@ public class MeetingController {
         @PathVariable @Pattern(regexp = "\\d{9}") String roomName,
         @RequestHeader(value = "X-Host-Key", required = false) String hostKey
     ) {
-        return meetingService.isBannerWritable(roomName, hostKey)
+        currentUser.requireApproved(); return meetingService.isBannerWritable(roomName, hostKey)
                 ? ResponseEntity.ok().build()
                 : ResponseEntity.status(HttpStatus.FORBIDDEN).build();
     }
