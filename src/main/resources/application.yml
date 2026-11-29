@@ -24,6 +24,12 @@ app:
     session-seconds: ${AUTH_SESSION_SECONDS:43200}
     login-max-failures: ${AUTH_LOGIN_MAX_FAILURES:10}
     login-window-seconds: ${AUTH_LOGIN_WINDOW_SECONDS:300}
+  admin-bootstrap:
+    enabled: ${INITIAL_ADMIN_BOOTSTRAP_ENABLED:true}
+    account: ${INITIAL_ADMIN_ACCOUNT:}
+    password: ${INITIAL_ADMIN_PASSWORD:}
+    english-name: ${INITIAL_ADMIN_ENGLISH_NAME:Administrator}
+    chinese-name: ${INITIAL_ADMIN_CHINESE_NAME:管理员}
 
 mybatis-plus:
   type-handlers-package: com.jitsimeet.api.config.typehandler

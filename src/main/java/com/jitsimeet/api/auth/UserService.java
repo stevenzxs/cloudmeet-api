@@ -37,12 +37,33 @@ public class UserService {
         user.setId(UUID.randomUUID()); user.setAccount(account); user.setNormalizedAccount(normalizeAccount(account));
         user.setPasswordHash(passwordEncoder.encode(request.password())); user.setEnglishName(englishName); user.setChineseName(chineseName);
         user.setStatus(UserStatus.PENDING); user.setRole(UserRole.USER);
+        user.setMustChangePassword(false);
         mapper.insert(user);
         return toProfile(mapper.findByNormalizedAccount(user.getNormalizedAccount()).orElseThrow());
     }
 
     public Optional<UserAccount> findByNormalizedAccount(String account) { return mapper.findByNormalizedAccount(normalizeAccount(account)); }
     public Optional<UserAccount> findById(UUID id) { return mapper.findById(id); }
+
+    @Transactional
+    public UserAccount createAdminUser(String account, String englishName, String chineseName, String rawPassword) {
+        if (account == null || englishName == null || chineseName == null || rawPassword == null || rawPassword.length() < 12 || rawPassword.length() > AuthProperties.PASSWORD_MAX_LENGTH)
+            throw new IllegalArgumentException("User fields are invalid");
+        account = account.trim(); englishName = englishName.trim(); chineseName = chineseName.trim();
+        if (account.isEmpty() || account.length() > AuthProperties.ACCOUNT_MAX_LENGTH || !account.matches(AuthProperties.ACCOUNT_PATTERN) || englishName.isEmpty() || chineseName.isEmpty() || englishName.length() > AuthProperties.NAME_MAX_LENGTH || chineseName.length() > AuthProperties.NAME_MAX_LENGTH)
+            throw new IllegalArgumentException("User fields are invalid");
+        var user = new UserAccount(); user.setId(UUID.randomUUID()); user.setAccount(account); user.setNormalizedAccount(normalizeAccount(account));
+        user.setPasswordHash(passwordEncoder.encode(rawPassword)); user.setEnglishName(englishName); user.setChineseName(chineseName);
+        user.setRole(UserRole.USER); user.setStatus(UserStatus.APPROVED); user.setMustChangePassword(true);
+        mapper.insert(user);
+        return mapper.findById(user.getId()).orElse(user);
+    }
+
+    @Transactional
+    public UserAccount createInitialAdmin(String account, String englishName, String chineseName, String rawPassword) {
+        var user = createAdminUser(account, englishName, chineseName, rawPassword);
+        mapper.promoteToAdmin(user.getId()); user.setRole(UserRole.ADMIN); return user;
+    }
 
     public boolean matchesPassword(String rawPassword, String passwordHash) {
         return rawPassword != null && passwordHash != null && passwordEncoder.matches(rawPassword, passwordHash);

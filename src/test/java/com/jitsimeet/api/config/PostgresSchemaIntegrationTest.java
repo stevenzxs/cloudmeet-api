@@ -51,6 +51,9 @@ class PostgresSchemaIntegrationTest {
             .stream().collect(Collectors.toSet());
         assertTrue(indexes.contains("uk_meeting_room_name"));
         assertTrue(indexes.contains("idx_meeting_visible_time"));
+        Set<String> flywayVersions = jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success = TRUE", String.class)
+            .stream().collect(Collectors.toSet());
+        assertEquals(Set.of("1", "2", "3"), flywayVersions, "migration versions must be unique and include the admin metadata migration");
         assertTrue(jdbc.queryForObject("SELECT count(*) FROM information_schema.check_constraints WHERE constraint_name = 'meeting_host_authority_state_check'", Integer.class) > 0);
 
         Instant instant = Instant.parse("2026-11-29T12:34:56.123456Z");

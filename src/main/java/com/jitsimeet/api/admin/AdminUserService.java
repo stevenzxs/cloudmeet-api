@@ -1,0 +1,52 @@
+package com.jitsimeet.api.admin;
+
+import com.jitsimeet.api.admin.dto.*;
+import com.jitsimeet.api.auth.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.util.UUID;
+
+@Service
+public class AdminUserService {
+ private static final SecureRandom RANDOM=new SecureRandom();
+ private final UserService users; private final UserMapper userMapper; private final AdminUserMapper adminMapper; private final SessionRepository sessions; private final AdminAuditMapper audit;
+ private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+ public AdminUserService(UserService users, UserMapper userMapper, AdminUserMapper adminMapper, SessionRepository sessions, AdminAuditMapper audit, javax.sql.DataSource dataSource) { this.users=users; this.userMapper=userMapper; this.adminMapper=adminMapper; this.sessions=sessions; this.audit=audit; this.jdbc=new org.springframework.jdbc.core.JdbcTemplate(dataSource); }
+ AdminUserService(UserService users, UserMapper userMapper, AdminUserMapper adminMapper, SessionRepository sessions, AdminAuditMapper audit, org.springframework.jdbc.core.JdbcTemplate jdbc) { this.users=users; this.userMapper=userMapper; this.adminMapper=adminMapper; this.sessions=sessions; this.audit=audit; this.jdbc=jdbc; }
+ public AdminUserPageResponse list(String status,String q,int page,int size) {
+  if(page<0 || size<1 || size>100) throw new IllegalArgumentException("Invalid pagination");
+  String s=status==null||status.isBlank()?null:UserStatus.valueOf(status).name(); String query=q==null||q.isBlank()?null:q.trim();
+  var rows=adminMapper.list(s,query,page,size).stream().map(AdminUserResponse::from).toList(); return new AdminUserPageResponse(rows,adminMapper.count(s,query),page,size);
+ }
+ @Transactional public boolean initializeBootstrap(String account,String password,String englishName,String chineseName,boolean production) {
+   jdbc.execute("SELECT pg_advisory_xact_lock(736281904)");
+   if(Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM user_account WHERE role='ADMIN')",Boolean.class))) return false;
+   if(account==null||account.isBlank()||password==null||password.length()<12||password.length()>AuthProperties.PASSWORD_MAX_LENGTH) {
+    if(production) throw new IllegalStateException("Initial administrator bootstrap credentials are required in production"); return false;
+   }
+   var admin=users.createInitialAdmin(account,englishName,chineseName,password);
+   jdbc.update("INSERT INTO admin_bootstrap_metadata(id,admin_user_id) VALUES (1,?) ON CONFLICT (id) DO NOTHING",admin.getId());
+   return true;
+ }
+ @Transactional public AdminUserResponse create(UUID actor,AdminCreateUserRequest request) {
+  var password=Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes(24));
+  var user=users.createAdminUser(request.account(),request.englishName(),request.chineseName(),password);
+  audit.record(actor,user.getId(),"USER_CREATED"); var response=AdminUserResponse.from(user);
+  return new AdminUserResponse(response.id(),response.account(),response.englishName(),response.chineseName(),response.status(),response.role(),response.createdAt(),true,password);
+ }
+ @Transactional public void approve(UUID actor,UUID id) { change(actor,id,UserStatus.APPROVED,"USER_APPROVED",true); }
+ @Transactional public void reject(UUID actor,UUID id) { change(actor,id,UserStatus.REJECTED,"USER_REJECTED",false); }
+ @Transactional public void disable(UUID actor,UUID id) { change(actor,id,UserStatus.DISABLED,"USER_DISABLED",true); }
+ @Transactional public void enable(UUID actor,UUID id) {
+  if(userMapper.findById(id).filter(u->u.getStatus()==UserStatus.DISABLED).isEmpty()) throw new IllegalStateException("User cannot be enabled");
+   if(adminMapper.enable(id,actor)!=1) throw new IllegalStateException("User status changed concurrently"); audit.record(actor,id,"USER_ENABLED");
+ }
+ private void change(UUID actor,UUID id,UserStatus status,String action,boolean revoke) {
+  if(userMapper.findById(id).isEmpty()) throw new IllegalArgumentException("User not found");
+  if(adminMapper.updateStatus(id,status,actor)!=1) throw new IllegalStateException("User cannot transition to requested status");
+  if(revoke) sessions.revokeAllForUser(id); audit.record(actor,id,action);
+ }
+ private static byte[] randomBytes(int size) { byte[] b=new byte[size]; RANDOM.nextBytes(b); return b; }
+}

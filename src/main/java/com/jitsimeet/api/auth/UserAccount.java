@@ -14,6 +14,7 @@ public class UserAccount {
     private UserRole role;
     private Instant createdAt;
     private Instant updatedAt;
+    private boolean mustChangePassword;
 
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
@@ -35,4 +36,6 @@ public class UserAccount {
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
+    public boolean isMustChangePassword() { return mustChangePassword; }
+    public void setMustChangePassword(boolean mustChangePassword) { this.mustChangePassword = mustChangePassword; }
 }
