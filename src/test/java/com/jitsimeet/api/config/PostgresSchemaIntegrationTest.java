@@ -11,6 +11,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -65,5 +66,60 @@ class PostgresSchemaIntegrationTest {
         var banner = jdbc.queryForMap("SELECT visible, updated_at FROM meeting_banner WHERE room_name = 'room'");
         assertEquals(true, banner.get("visible"));
         assertEquals(1732874096123L, ((Number) banner.get("updated_at")).longValue());
+    }
+
+    @Test
+    void approvalCannotTransitionRejectedAccountBackToApproved() {
+        var dataSource = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        Flyway.configure().dataSource(dataSource).load().migrate();
+        var jdbc = new JdbcTemplate(dataSource);
+        jdbc.execute("TRUNCATE admin_audit, user_session, admin_bootstrap_metadata, user_account CASCADE");
+        var adminId=UUID.randomUUID(); var pendingId=UUID.randomUUID(); var rejectedId=UUID.randomUUID();
+        insertUser(jdbc,adminId,"admin","ADMIN","APPROVED");
+        insertUser(jdbc,pendingId,"pending","USER","PENDING");
+        insertUser(jdbc,rejectedId,"rejected","USER","REJECTED");
+        var mapper=new com.jitsimeet.api.auth.AdminUserMapper(dataSource);
+
+        assertEquals(1,mapper.updateStatus(pendingId,com.jitsimeet.api.auth.UserStatus.APPROVED,adminId));
+        assertEquals(0,mapper.updateStatus(rejectedId,com.jitsimeet.api.auth.UserStatus.APPROVED,adminId),"rejected accounts must not bypass the explicit review lifecycle");
+        assertEquals("REJECTED",jdbc.queryForObject("SELECT status FROM user_account WHERE id=?",String.class,rejectedId));
+    }
+
+    @Test
+    void concurrentDisableCannotRemoveEveryEnabledAdmin() throws Exception {
+        var dataSource = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        Flyway.configure().dataSource(dataSource).load().migrate();
+        var jdbc = new JdbcTemplate(dataSource);
+        jdbc.execute("TRUNCATE admin_audit, user_session, admin_bootstrap_metadata, user_account CASCADE");
+        var adminId=UUID.randomUUID();
+        var mapper=new com.jitsimeet.api.auth.AdminUserMapper(dataSource);
+        // Two independent transactions race to disable the two enabled admins.
+        var secondAdminId=UUID.randomUUID(); insertUser(jdbc,secondAdminId,"admin.two","ADMIN","APPROVED");
+        insertUser(jdbc,adminId,"admin.one","ADMIN","APPROVED");
+        var start=new java.util.concurrent.CountDownLatch(1);
+        var pool=java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var one=pool.submit(()->disableWhenReleased(dataSource,mapper,adminId,secondAdminId,start));
+            var two=pool.submit(()->disableWhenReleased(dataSource,mapper,secondAdminId,adminId,start));
+            start.countDown();
+            int resultOne=one.get(); int resultTwo=two.get();
+            assertEquals(1,(resultOne==1?1:0)+(resultTwo==1?1:0),"only one concurrent last-admin disable may commit");
+            assertEquals(1,jdbc.queryForObject("SELECT count(*) FROM user_account WHERE role='ADMIN' AND status='APPROVED'",Integer.class));
+        } finally { pool.shutdownNow(); }
+    }
+
+    private static int disableWhenReleased(javax.sql.DataSource dataSource,com.jitsimeet.api.auth.AdminUserMapper mapper,
+                                           UUID target,UUID other,java.util.concurrent.CountDownLatch start) {
+        var tx=new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource);
+        var template=new org.springframework.transaction.support.TransactionTemplate(tx);
+        return template.execute(status->{
+            try { start.await(); } catch(InterruptedException ex) { Thread.currentThread().interrupt(); throw new RuntimeException(ex); }
+            return mapper.updateStatus(target,com.jitsimeet.api.auth.UserStatus.DISABLED,other);
+        });
+    }
+
+    private static void insertUser(JdbcTemplate jdbc,UUID id,String account,String role,String status) {
+        jdbc.update("INSERT INTO user_account(id,account,normalized_account,password_hash,english_name,chinese_name,status,role) VALUES (?,?,?,?,?,?,?,?)",
+            id,account,account,"$2a$12$test","Test","测试",status,role);
     }
 }

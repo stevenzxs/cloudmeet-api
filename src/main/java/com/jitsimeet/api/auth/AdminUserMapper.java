@@ -11,8 +11,15 @@ public class AdminUserMapper {
     private final JdbcTemplate jdbc;
     public AdminUserMapper(DataSource source) { jdbc = new JdbcTemplate(source); }
     public int updateStatus(UUID id, UserStatus status, UUID actor) {
+        if (status == UserStatus.DISABLED) {
+            jdbc.execute("SELECT pg_advisory_xact_lock(736281904)");
+            Boolean isAdmin = jdbc.query("SELECT role='ADMIN' FROM user_account WHERE id=? FOR UPDATE",
+                rs -> rs.next() ? rs.getBoolean(1) : null, id);
+            if (Boolean.TRUE.equals(isAdmin) && jdbc.queryForObject(
+                "SELECT count(*) FROM user_account WHERE role='ADMIN' AND status='APPROVED'", Integer.class) <= 1) return 0;
+        }
         return switch (status) {
-            case APPROVED -> jdbc.update("UPDATE user_account SET status='APPROVED', approved_by=?, approved_at=CURRENT_TIMESTAMP, rejected_by=NULL, rejected_at=NULL, disabled_by=NULL, disabled_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?", actor, id);
+            case APPROVED -> jdbc.update("UPDATE user_account SET status='APPROVED', approved_by=?, approved_at=CURRENT_TIMESTAMP, rejected_by=NULL, rejected_at=NULL, disabled_by=NULL, disabled_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'", actor, id);
             case REJECTED -> jdbc.update("UPDATE user_account SET status='REJECTED', rejected_by=?, rejected_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'", actor, id);
             case DISABLED -> jdbc.update("UPDATE user_account SET status='DISABLED', disabled_by=?, disabled_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='APPROVED'", actor, id);
             case PENDING -> 0;
