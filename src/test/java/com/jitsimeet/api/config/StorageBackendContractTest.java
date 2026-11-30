@@ -4,12 +4,14 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.jar.JarFile;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class StorageBackendContractTest {
     private static final Path ROOT = Path.of("").toAbsolutePath();
+    private static final Path EXECUTABLE_JAR = ROOT.resolve("target/jitsi-meet-api-1.0.0.jar");
 
     @Test
     void activeBuildAndApplicationSourcesDoNotContainSQLiteBackend() throws Exception {
@@ -28,6 +30,26 @@ class StorageBackendContractTest {
                     .map(ROOT::relativize)
                     .toList();
             assertTrue(offenders.isEmpty(), "SQLite backend references must not return: " + offenders);
+        }
+    }
+
+    @Test
+    void packagedExecutableJarUsesPostgresAndContainsPostgresDriverOnly() throws Exception {
+        assertTrue(Files.isRegularFile(EXECUTABLE_JAR),
+                "Build the executable JAR before checking its production storage contract");
+
+        try (var jar = new JarFile(EXECUTABLE_JAR.toFile())) {
+            var configuration = jar.getInputStream(jar.getJarEntry("BOOT-INF/classes/application.yml"))
+                    .readAllBytes();
+            String applicationYml = new String(configuration, java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(applicationYml.contains("jdbc:postgresql://localhost:5432/jitsi_meet"));
+            assertTrue(applicationYml.contains("driver-class-name: org.postgresql.Driver"));
+
+            var entries = jar.stream().map(entry -> entry.getName()).toList();
+            assertTrue(entries.stream().anyMatch(name -> name.matches("BOOT-INF/lib/postgresql-[^/]+\\.jar")),
+                    "Executable JAR must package PostgreSQL JDBC driver");
+            assertFalse(entries.stream().anyMatch(name -> name.matches("BOOT-INF/lib/sqlite-jdbc-[^/]+\\.jar")),
+                    "Executable JAR must not package SQLite JDBC driver");
         }
     }
 
