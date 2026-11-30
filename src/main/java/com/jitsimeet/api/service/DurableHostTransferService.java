@@ -164,7 +164,7 @@ public class DurableHostTransferService {
             return new HostCredentialTransferService.Result(meeting.getHostKey(), prior.result());
         }
         fence.begin(room, operation);
-        // Reservation and credential CAS commit/rollback together in the same SQLite transaction.
+        // Reservation and credential CAS commit/rollback together in the same PostgreSQL transaction.
         jdbc.update("INSERT INTO host_transfer_operation VALUES (?, ?, ?, ?, ?, ?, ?)",
                 room, operation, identity, target, instance, "pending", Instant.now().plusSeconds(300).getEpochSecond());
         var result = rotation.rotate(room, identity);

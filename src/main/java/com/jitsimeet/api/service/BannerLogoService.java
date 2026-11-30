@@ -12,7 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
-/** Serializes logo file writes with host-key rotation using SQLite's writer lock. */
+/** Serializes logo file writes with host-key rotation using a PostgreSQL meeting-row lock. */
 @Service
 public class BannerLogoService {
     private static final int MAX_BYTES = 2 * 1024 * 1024;
@@ -67,8 +67,8 @@ public class BannerLogoService {
 
     private void lockAuthorizedWrite(String room, String key) {
         if (!meetings.isBannerWritable(room, key)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        // This no-op UPDATE obtains the SQLite writer lock before touching the
-        // filesystem. Rotation must wait; its credential CAS cannot commit first.
+        // Lock the authorized meeting row before touching the filesystem. Host
+        // credential rotation updates this same row and must wait for commit.
         int changed = jdbc.update("UPDATE meeting SET host_key=host_key WHERE room_name=? AND host_key=? "
                 + "AND NOT EXISTS (SELECT 1 FROM meeting_host_authority "
                 + "WHERE room_name=? AND state<>'ACTIVE')", room, key, room);

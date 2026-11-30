@@ -1,5 +1,6 @@
 package com.jitsimeet.api.lifecycle;
 
+import com.jitsimeet.api.config.PostgresIntegrationTestSupport;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -24,15 +25,18 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 @Tag("lifecycle-cross-language")
-class LifecycleOutboxBridgeTest {
+class LifecycleOutboxBridgeTest extends PostgresIntegrationTestSupport {
     @TempDir Path temp;
 
     @Test @Timeout(30)
     void pythonOutboxSignsAndHandlesRealReceiverFailuresWithoutSockets() throws Exception {
         var driver = Path.of(System.getProperty("lifecycle.test.cfg"), "tests", "outbox_spring_driver.py").toAbsolutePath().normalize();
         assertTrue(java.nio.file.Files.exists(driver), "offline Python bridge driver missing");
-        var ds = new DriverManagerDataSource("jdbc:sqlite:" + temp.resolve("receiver.db"));
+        var ds = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
         var jdbc = new JdbcTemplate(ds);
+        org.flywaydb.core.Flyway.configure().dataSource(ds).load().migrate();
+        jdbc.update("DELETE FROM lifecycle_event");
+        jdbc.update("DELETE FROM lifecycle_instance");
         var protocol = new LifecycleProtocol(new LifecycleProperties(Map.of("vector-key",
                 new LifecycleProperties.Credential("prosody", Base64.getEncoder().encodeToString(
                         "public-offline-vector-key-32bytes!".getBytes(StandardCharsets.UTF_8)))),
@@ -55,8 +59,12 @@ class LifecycleOutboxBridgeTest {
                 Map<String, Object> reply;
                 if (message.path("command").asText().equals("fault")) {
                     if (message.path("enabled").asBoolean()) {
-                        jdbc.execute("CREATE TRIGGER bridge_fault BEFORE INSERT ON lifecycle_event BEGIN SELECT RAISE(ABORT,'synthetic storage fault'); END");
-                    } else jdbc.execute("DROP TRIGGER bridge_fault");
+                        jdbc.execute("CREATE FUNCTION bridge_fault_fn() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic storage fault'; END $$");
+                        jdbc.execute("CREATE TRIGGER bridge_fault BEFORE INSERT ON lifecycle_event FOR EACH ROW EXECUTE FUNCTION bridge_fault_fn()");
+                    } else {
+                        jdbc.execute("DROP TRIGGER IF EXISTS bridge_fault ON lifecycle_event");
+                        jdbc.execute("DROP FUNCTION IF EXISTS bridge_fault_fn()");
+                    }
                     reply = Map.of("ok", true);
                 } else {
                     assertEquals("request", message.path("command").asText());

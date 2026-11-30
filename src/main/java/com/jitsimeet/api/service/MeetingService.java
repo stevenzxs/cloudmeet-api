@@ -18,7 +18,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 /**
- * 会议业务服务，负责把桌面端会议数据持久化到 SQLite。
+ * 会议业务服务，负责把桌面端会议数据持久化到 PostgreSQL。
  */
 @Service
 public class MeetingService {

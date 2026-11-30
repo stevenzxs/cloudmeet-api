@@ -2,26 +2,17 @@ package com.jitsimeet.api.service;
 
 import com.jitsimeet.api.domain.Meeting;
 import com.jitsimeet.api.mapper.MeetingMapper;
+import com.jitsimeet.api.config.PostgresIntegrationTestSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.server.ResponseStatusException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Instant;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
-class HostTransferRecoveryTest {
-    static final Path DB;
-    static { try { DB = Files.createTempDirectory("host-admin-recovery-").resolve("app.db"); }
-        catch (Exception e) { throw new ExceptionInInitializerError(e); } }
-    @DynamicPropertySource static void database(DynamicPropertyRegistry r) {
-        r.add("spring.datasource.url", () -> "jdbc:sqlite:" + DB);
-    }
+class HostTransferRecoveryTest extends PostgresIntegrationTestSupport {
     @Autowired HostTransferRecoveryService recovery;
     @Autowired DurableHostTransferService transfers;
     @Autowired HostAuthorityFence fence;
@@ -89,7 +80,8 @@ class HostTransferRecoveryTest {
     @Test void expiredMeetingRollsBackAuthorityReplacement() {
         String room = "654321003";
         var old = pending(room);
-        jdbc.update("UPDATE meeting SET scheduled_end_time=? WHERE room_name=?", Instant.now().minusSeconds(1).toString(), room);
+        jdbc.update("UPDATE meeting SET scheduled_end_time=? WHERE room_name=?",
+                java.sql.Timestamp.from(Instant.now().minusSeconds(1)), room);
         assertThrows(ResponseStatusException.class, () -> recovery.replace(room, "old-op", "old-instance", old.identity(),
                 "new-op", "new@test/session", "new-instance", "operator", "ticket"));
         assertEquals("old-op", jdbc.queryForObject("SELECT operation_id FROM meeting_host_authority WHERE room_name=?", String.class, room));
@@ -100,8 +92,10 @@ class HostTransferRecoveryTest {
     @Test void auditFailureRollsBackCredentialReceiptAndAuthorityTogether() {
         String room = "654321004";
         var old = pending(room);
+        jdbc.execute("CREATE FUNCTION reject_recovery_audit() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                + "BEGIN RAISE EXCEPTION 'audit unavailable'; END $$");
         jdbc.execute("CREATE TRIGGER reject_recovery_audit BEFORE INSERT ON host_transfer_recovery_audit "
-                + "WHEN NEW.room_name='654321004' BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END");
+                + "FOR EACH ROW WHEN (NEW.room_name='654321004') EXECUTE FUNCTION reject_recovery_audit()");
         try {
             assertThrows(org.springframework.dao.DataAccessException.class, () -> recovery.replace(room,
                     "old-op", "old-instance", old.identity(), "new-op", "new@test/session", "new-instance", "operator", "ticket"));
@@ -109,7 +103,10 @@ class HostTransferRecoveryTest {
             assertEquals("old-op", transfers.status(room).operationId());
             assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM host_transfer_operation WHERE room_name=?", Integer.class, room));
             assertFalse(fence.isActive(room));
-        } finally { jdbc.execute("DROP TRIGGER reject_recovery_audit"); }
+        } finally {
+            jdbc.execute("DROP TRIGGER reject_recovery_audit ON host_transfer_recovery_audit");
+            jdbc.execute("DROP FUNCTION reject_recovery_audit()");
+        }
     }
 
     @Test void completedOperationCannotBeReplaced() {
@@ -132,7 +129,8 @@ class HostTransferRecoveryTest {
         assertThrows(ResponseStatusException.class, () -> recovery.resume(room, "old-op", "new-op", "new@test/session", "new-instance"));
         jdbc.update("UPDATE host_transfer_operation SET expires_at=? WHERE room_name=? AND operation_id='new-op'",
                 Instant.now().plusSeconds(300).getEpochSecond(), room);
-        jdbc.update("UPDATE meeting SET scheduled_end_time=? WHERE room_name=?", Instant.now().minusSeconds(1).toString(), room);
+        jdbc.update("UPDATE meeting SET scheduled_end_time=? WHERE room_name=?",
+                java.sql.Timestamp.from(Instant.now().minusSeconds(1)), room);
         assertThrows(ResponseStatusException.class, () -> recovery.resume(room, "old-op", "new-op", "new@test/session", "new-instance"));
         assertEquals(key, meetings.findByRoomName(room).orElseThrow().getHostKey());
         assertFalse(fence.isActive(room));

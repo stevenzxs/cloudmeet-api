@@ -1,25 +1,23 @@
 package com.jitsimeet.api.lifecycle;
 
+import com.jitsimeet.api.config.PostgresIntegrationTestSupport;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import java.nio.file.Path;
 import javax.sql.DataSource;
 import static org.assertj.core.api.Assertions.assertThat;
 
-class LifecycleConfigurationTest {
-    @TempDir Path temp;
+class LifecycleConfigurationTest extends PostgresIntegrationTestSupport {
     ApplicationContextRunner runner() {
         return new ApplicationContextRunner().withUserConfiguration(LifecycleConfiguration.class, LifecycleController.class)
-                .withBean(DataSource.class, () -> new DriverManagerDataSource("jdbc:sqlite:" + temp.resolve("config.db")));
+                .withBean(DataSource.class, () -> new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
     }
     @Test void defaultOffHasNoReceiverOrSchema() {
         runner().run(ctx -> {
             assertThat(ctx).hasNotFailed().doesNotHaveBean(LifecycleController.class).doesNotHaveBean(LifecycleStore.class);
             assertThat(new JdbcTemplate(ctx.getBean(DataSource.class)).queryForObject(
-                    "SELECT count(*) FROM sqlite_master WHERE name LIKE 'lifecycle_%'", Integer.class)).isZero();
+                    "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name LIKE 'lifecycle_%'", Integer.class)).isZero();
         });
     }
     @Test void enabledWithoutCredentialsFailsBeforeMigration() {

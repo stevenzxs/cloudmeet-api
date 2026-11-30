@@ -1,6 +1,6 @@
 # jitsi-meet-api
 
-Jitsi Meet Electron 桌面端的数据服务，使用 Spring Boot + MyBatis Plus + SQLite。
+CloudMeet API，使用 Spring Boot + MyBatis Plus + PostgreSQL。
 
 ## 启动
 
@@ -12,19 +12,47 @@ mvn spring-boot:run
 
 默认 API 前缀：`/mapi`
 
-默认数据库：`data/jitsi-meet-api.sqlite.db`
+数据库 schema 由 Flyway 管理；应用使用 PostgreSQL。
+PostgreSQL 是唯一支持的数据存储；仓库不包含 SQLite 运行时、测试后端或旧数据导入工具。
 
-可通过环境变量覆盖：
+## 配置
+
+本地运行需提供 PostgreSQL 实例，并通过环境变量配置连接。不要把真实密码提交到仓库或命令历史。
 
 ```bash
 SERVER_PORT=9000
 API_CONTEXT_PATH=/mapi
-JITSI_MEET_DB_URL=jdbc:sqlite:data/jitsi-meet-api.sqlite.db
-JITSI_TOKEN_APP_ID=zhsz
-JITSI_TOKEN_APP_SECRET=change-me
-JITSI_TOKEN_DOMAIN=192.168.199.203
+JITSI_MEET_DB_URL=jdbc:postgresql://localhost:5432/jitsi_meet
+JITSI_MEET_DB_USERNAME=<database-user>
+JITSI_MEET_DB_PASSWORD=<from-local-secret-store>
+JITSI_TOKEN_APP_ID=<jitsi-app-id>
+JITSI_TOKEN_APP_SECRET=<from-secret-store>
+JITSI_ROLE_CHECK_SECRET=<from-secret-store>
+JITSI_TOKEN_DOMAIN=<jitsi-domain>
 JITSI_TOKEN_TTL_HOURS=168
 ```
+
+在生产环境激活 `prod` 或 `production` Spring profile。启动校验要求 PostgreSQL JDBC URL、用户名、密码，Jitsi app ID、app secret、domain、内部 `JITSI_ROLE_CHECK_SECRET` 非空，TTL 为正数，并拒绝已知占位密钥 `change-me`。请从受保护的部署密钥管理设施提供数据库和签名密钥；不得使用占位值。
+
+首次初始化管理员时启用一次性 bootstrap，并从受保护的部署密钥提供凭据：
+
+```text
+INITIAL_ADMIN_BOOTSTRAP_ENABLED=true
+INITIAL_ADMIN_ACCOUNT=<initial-admin-account>
+INITIAL_ADMIN_PASSWORD=<from-secret-store>
+INITIAL_ADMIN_ENGLISH_NAME=<administrator-name>
+INITIAL_ADMIN_CHINESE_NAME=<administrator-name>
+```
+
+bootstrap 默认开启；账号存在后再次启动不会覆盖现有管理员。若启用 bootstrap 但数据库中尚无管理员，缺失或无效的账号、密码或名称会在创建账号前拒绝初始化；生产环境因缺少有效凭据而终止启动。首次管理员创建完成后，建议关闭 `INITIAL_ADMIN_BOOTSTRAP_ENABLED` 并移除初始化凭据。生产环境还需配置 `JITSI_MEET_DB_URL`、`JITSI_MEET_DB_USERNAME`、`JITSI_MEET_DB_PASSWORD` 和独立的 Jitsi JWT 密钥。
+
+运行自动化测试：
+
+```bash
+mvn -B test
+```
+
+PostgreSQL 集成测试使用本机 Docker/Testcontainers 启动隔离的一次性测试容器，不连接 QA 或生产数据库。
 
 ## 接口
 

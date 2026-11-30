@@ -33,7 +33,7 @@ public class HostTransferRecoveryService {
                 || target == null || target.length() > 512 || !matches(target, "[^\\s@/]+@[^\\s/]+/[^\\s]+")
                 || !matches(operator, "[A-Za-z0-9_.@-]{1,128}")
                 || !matches(reason, "[A-Za-z0-9_.:/ -]{1,256}") || reason.isBlank()) throw conflict();
-        // Acquire the SQLite writer lock with the snapshot CAS first. Every
+        // Acquire the PostgreSQL row lock with the snapshot CAS first. Every
         // subsequent credential/receipt/audit write rolls back with this change.
         int changed = jdbc.update("UPDATE meeting_host_authority SET operation_id=? "
                 + "WHERE room_name=? AND state='TRANSFERRING' AND operation_id=? "

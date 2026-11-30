@@ -2,27 +2,18 @@ package com.jitsimeet.api.service;
 
 import com.jitsimeet.api.dto.MeetingRequest;
 import com.jitsimeet.api.mapper.MeetingMapper;
+import com.jitsimeet.api.config.PostgresIntegrationTestSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
-class CreatorRecoveryServiceTest {
-    static final Path DB;
-    static { try { DB = Files.createTempDirectory("jitsi-creator-").resolve("app.db"); }
-        catch (Exception error) { throw new ExceptionInInitializerError(error); } }
-    @DynamicPropertySource static void database(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> "jdbc:sqlite:" + DB);
-    }
+class CreatorRecoveryServiceTest extends PostgresIntegrationTestSupport {
 
     @Autowired MeetingService meetings;
     @Autowired MeetingMapper mapper;

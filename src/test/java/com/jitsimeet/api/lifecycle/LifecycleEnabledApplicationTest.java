@@ -1,18 +1,15 @@
 package com.jitsimeet.api.lifecycle;
 
+import com.jitsimeet.api.config.PostgresIntegrationTestSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.Base64;
@@ -23,12 +20,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = "lifecycle.enabled=true")
 @AutoConfigureMockMvc
-class LifecycleEnabledApplicationTest {
-    static final Path DB;
-    static { try { DB = Files.createTempDirectory("jitsi-lifecycle-enabled-test-").resolve("app.db"); }
-        catch (java.io.IOException e) { throw new ExceptionInInitializerError(e); } }
-    @DynamicPropertySource static void config(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> "jdbc:sqlite:" + DB);
+class LifecycleEnabledApplicationTest extends PostgresIntegrationTestSupport {
+    @org.springframework.test.context.DynamicPropertySource
+    static void config(org.springframework.test.context.DynamicPropertyRegistry registry) {
         registry.add("lifecycle.keys.test.source-id", () -> "prosody");
         registry.add("lifecycle.keys.test.secret-base64", () -> Base64.getEncoder().encodeToString(LifecycleReceiverTest.KEY));
         registry.add("lifecycle.main-domains[0]", () -> "muc.meet.jitsi");
@@ -49,6 +43,8 @@ class LifecycleEnabledApplicationTest {
         Mac mac = Mac.getInstance("HmacSHA256"); mac.init(new SecretKeySpec(LifecycleReceiverTest.KEY, "HmacSHA256"));
         String signature = HexFormat.of().formatHex(mac.doFinal(signed.getBytes(StandardCharsets.UTF_8)));
         mvc.perform(post("/mapi" + LifecycleReceiverTest.ROUTE).contextPath("/mapi").contentType("application/json").content(body)
+                .cookie(new jakarta.servlet.http.Cookie("XSRF-TOKEN", "test-token"))
+                .header("X-XSRF-TOKEN", "test-token")
                 .header("X-Lifecycle-Key-Id", "test").header("X-Lifecycle-Timestamp", time)
                 .header("X-Lifecycle-Signature", signature)).andExpect(status().isOk()).andExpect(jsonPath("$.result").value("accepted"));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM lifecycle_event", Integer.class));

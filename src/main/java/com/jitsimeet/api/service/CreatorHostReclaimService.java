@@ -34,7 +34,8 @@ public class CreatorHostReclaimService {
                 || (previous == null ? expectedInstance != null || !"ACTIVE".equals(state)
                     : !valid(previous, "[A-Za-z0-9_-]{1,64}") || !valid(expectedInstance, "[A-Za-z0-9_-]{1,128}")))
             throw conflict();
-        // First write acquires the SQLite writer lock before snapshot/proof reads.
+        // Lock the meeting row before snapshot/proof reads so concurrent
+        // reclaim and credential rotation serialize on PostgreSQL.
         // Any authorization or subsequent write failure rolls this reservation back.
         jdbc.update("UPDATE meeting_host_authority SET state=state WHERE room_name=?", room);
         if (!creators.matches(room, credential)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -64,7 +65,8 @@ public class CreatorHostReclaimService {
         int changed = authority.isEmpty()
                 ? jdbc.update("INSERT INTO meeting_host_authority(room_name,state,operation_id) VALUES (?,'TRANSFERRING',?)", room, operation)
                 : jdbc.update("UPDATE meeting_host_authority SET state='TRANSFERRING',operation_id=? "
-                    + "WHERE room_name=? AND state=? AND operation_id IS ?", operation, room, state, previous);
+                    + "WHERE room_name=? AND state=? AND (operation_id=? OR (operation_id IS NULL AND CAST(? AS varchar) IS NULL))",
+                    operation, room, state, previous, previous);
         if (changed != 1) throw conflict();
         var rotated = rotation.rotate(room, identity);
         jdbc.update("INSERT INTO host_transfer_operation(room_name,operation_id,source_identity,target_session,room_instance,result_identity,expires_at) "

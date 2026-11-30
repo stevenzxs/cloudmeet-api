@@ -28,8 +28,7 @@ public class UserService {
         var englishName = request.englishName().trim();
         var chineseName = request.chineseName().trim();
         if (account.isEmpty() || account.length() > AuthProperties.ACCOUNT_MAX_LENGTH ||
-            !account.matches(AuthProperties.ACCOUNT_PATTERN) || request.password().length() < 12 ||
-            request.password().length() > AuthProperties.PASSWORD_MAX_LENGTH || englishName.isEmpty() || chineseName.isEmpty() ||
+            !account.matches(AuthProperties.ACCOUNT_PATTERN) || !isValidPassword(request.password()) || englishName.isEmpty() || chineseName.isEmpty() ||
             englishName.length() > AuthProperties.NAME_MAX_LENGTH || chineseName.length() > AuthProperties.NAME_MAX_LENGTH) {
             throw new IllegalArgumentException("Registration fields are invalid");
         }
@@ -47,7 +46,7 @@ public class UserService {
 
     @Transactional
     public UserAccount createAdminUser(String account, String englishName, String chineseName, String rawPassword) {
-        if (account == null || englishName == null || chineseName == null || rawPassword == null || rawPassword.length() < 12 || rawPassword.length() > AuthProperties.PASSWORD_MAX_LENGTH)
+        if (account == null || englishName == null || chineseName == null || !isValidPassword(rawPassword))
             throw new IllegalArgumentException("User fields are invalid");
         account = account.trim(); englishName = englishName.trim(); chineseName = chineseName.trim();
         if (account.isEmpty() || account.length() > AuthProperties.ACCOUNT_MAX_LENGTH || !account.matches(AuthProperties.ACCOUNT_PATTERN) || englishName.isEmpty() || chineseName.isEmpty() || englishName.length() > AuthProperties.NAME_MAX_LENGTH || chineseName.length() > AuthProperties.NAME_MAX_LENGTH)
@@ -67,6 +66,11 @@ public class UserService {
 
     public boolean matchesPassword(String rawPassword, String passwordHash) {
         return rawPassword != null && passwordHash != null && passwordEncoder.matches(rawPassword, passwordHash);
+    }
+
+    private static boolean isValidPassword(String password) {
+        if (password == null || password.length() < 12) return false;
+        return password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= AuthProperties.PASSWORD_MAX_LENGTH;
     }
 
     public com.jitsimeet.api.auth.dto.UserProfileResponse profile(UserAccount user) { return toProfile(user); }

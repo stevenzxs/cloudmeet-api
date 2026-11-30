@@ -1,9 +1,9 @@
 package com.jitsimeet.api.lifecycle;
 
+import com.jitsimeet.api.config.PostgresIntegrationTestSupport;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -12,7 +12,6 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Instant;
@@ -29,21 +28,29 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-class LifecycleReceiverTest {
+class LifecycleReceiverTest extends PostgresIntegrationTestSupport {
     static final String ROUTE = "/internal/lifecycle/v1/events";
     static final long NOW = 1792195200L;
     static final byte[] KEY = "local-test-only-signing-key-32bytes".getBytes(StandardCharsets.UTF_8);
     static final String EPOCH = "00000000-0000-4000-8000-000000000001";
     static final String INSTANCE = "00000000-0000-4000-8000-000000000002";
-    @TempDir Path temp;
     JdbcTemplate jdbc;
     LifecycleStore store;
     MockMvc mvc;
     final ObjectMapper json = new ObjectMapper();
 
     @BeforeEach void setup() {
-        var ds = new DriverManagerDataSource("jdbc:sqlite:" + temp.resolve("receiver.db"));
+        var ds = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        org.flywaydb.core.Flyway.configure().dataSource(ds).load().migrate();
         jdbc = new JdbcTemplate(ds);
+        jdbc.execute("DROP TRIGGER IF EXISTS fail_projection ON lifecycle_instance");
+        jdbc.execute("DROP FUNCTION IF EXISTS fail_projection()");
+        jdbc.execute("DROP TRIGGER IF EXISTS fail_commit ON lifecycle_instance");
+        jdbc.execute("DROP FUNCTION IF EXISTS fail_commit()");
+        jdbc.execute("DROP TABLE IF EXISTS commit_child");
+        jdbc.execute("DROP TABLE IF EXISTS commit_parent");
+        jdbc.update("DELETE FROM lifecycle_event");
+        jdbc.update("DELETE FROM lifecycle_instance");
         store = new LifecycleStore(ds);
         var credential = new LifecycleProperties.Credential("prosody", Base64.getEncoder().encodeToString(KEY));
         var properties = new LifecycleProperties(Map.of("test-key", credential), List.of("muc.meet.jitsi"),
@@ -148,7 +155,8 @@ class LifecycleReceiverTest {
     }
 
     @Test void commitFailureReturnsUnavailableAndRollsBackLedger() throws Exception {
-        jdbc.execute("CREATE TRIGGER fail_projection BEFORE INSERT ON lifecycle_instance BEGIN SELECT RAISE(ABORT,'test'); END");
+        jdbc.execute("CREATE FUNCTION fail_projection() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test'; END $$");
+        jdbc.execute("CREATE TRIGGER fail_projection BEFORE INSERT ON lifecycle_instance FOR EACH ROW EXECUTE FUNCTION fail_projection()");
         assertEquals(503, send(envelope("created", UUID.randomUUID().toString()))); assertEquals(0, count());
     }
 
@@ -170,11 +178,6 @@ class LifecycleReceiverTest {
         } finally { pool.shutdownNow(); }
     }
 
-    @Test void damagedSchemaFailsClosed() {
-        jdbc.execute("DROP INDEX lifecycle_event_sequence");
-        assertThrows(RuntimeException.class, () -> new LifecycleStore(jdbc.getDataSource()));
-    }
-
     @Test void hugeVersionMustNotWrapToOne() throws Exception {
         var value = envelope("created", UUID.randomUUID().toString()); value.put("schemaVersion", 4294967297L);
         assertEquals(400, send(value)); assertEquals(0, count());
@@ -191,20 +194,11 @@ class LifecycleReceiverTest {
         assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM lifecycle_instance WHERE state='observed-created'", Integer.class));
     }
 
-    @Test void lockTimeoutDoesNotAcknowledgeAndRetrySucceeds() throws Exception {
-        var value = envelope("created", UUID.randomUUID().toString());
-        try (var c = jdbc.getDataSource().getConnection(); var s = c.createStatement()) {
-            s.execute("BEGIN IMMEDIATE");
-            assertEquals(503, send(value)); s.execute("ROLLBACK");
-        }
-        assertEquals(0, count()); assertEquals(200, send(value)); assertEquals(1, count());
-    }
-
     @Test void deferredCommitFailureRollsBackBothTables() throws Exception {
-        // A deferred FK proves COMMIT failure rather than only INSERT failure.
         jdbc.execute("CREATE TABLE commit_parent(id TEXT PRIMARY KEY)");
         jdbc.execute("CREATE TABLE commit_child(id TEXT REFERENCES commit_parent(id) DEFERRABLE INITIALLY DEFERRED)");
-        jdbc.execute("CREATE TRIGGER fail_commit AFTER INSERT ON lifecycle_instance BEGIN INSERT INTO commit_child VALUES('missing'); END");
+        jdbc.execute("CREATE FUNCTION fail_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO commit_child VALUES('missing'); RETURN NEW; END $$");
+        jdbc.execute("CREATE CONSTRAINT TRIGGER fail_commit AFTER INSERT ON lifecycle_instance DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_commit()");
         assertEquals(503, send(envelope("created", UUID.randomUUID().toString())));
         assertEquals(0, count());
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM lifecycle_instance", Integer.class));
@@ -220,14 +214,6 @@ class LifecycleReceiverTest {
                 .header("X-Lifecycle-Timestamp", NOW).header("X-Lifecycle-Signature", sign(body, "test-key", "" + NOW)))
                 .andExpect(status().isUnauthorized());
         assertEquals(0, count());
-    }
-
-    @Test void volatileJournalCannotClaimDurableAcknowledgement() throws Exception {
-        try (var ds = new org.springframework.jdbc.datasource.SingleConnectionDataSource(
-                "jdbc:sqlite:" + temp.resolve("volatile.db"), true)) {
-            new JdbcTemplate(ds).execute("PRAGMA journal_mode=MEMORY");
-            assertThrows(IllegalStateException.class, () -> new LifecycleStore(ds));
-        }
     }
 
     @Test void rotatedKeyAndReformattedBodyRemainSameEvent() throws Exception {

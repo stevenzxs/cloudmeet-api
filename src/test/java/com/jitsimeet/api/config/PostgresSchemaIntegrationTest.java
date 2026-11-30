@@ -32,7 +32,7 @@ class PostgresSchemaIntegrationTest {
             .stream().collect(Collectors.toSet());
         assertTrue(tables.containsAll(Set.of("meeting", "meeting_creator_recovery", "host_transfer_operation",
             "meeting_host_authority", "creator_host_reclaim", "host_transfer_recovery_audit", "meeting_banner",
-            "user_account", "user_session", "admin_audit")), "all baseline tables must be migrated");
+            "user_account", "user_session", "admin_audit", "lifecycle_event", "lifecycle_instance")), "all baseline tables must be migrated");
 
         Set<String> meetingColumns = jdbc.queryForList(
             "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'meeting'",
@@ -54,7 +54,7 @@ class PostgresSchemaIntegrationTest {
         assertTrue(indexes.contains("idx_meeting_visible_time"));
         Set<String> flywayVersions = jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success = TRUE", String.class)
             .stream().collect(Collectors.toSet());
-        assertEquals(Set.of("1", "2", "3"), flywayVersions, "migration versions must be unique and include the admin metadata migration");
+        assertEquals(Set.of("1", "2", "3", "4"), flywayVersions, "migration versions must be unique and include lifecycle storage");
         assertTrue(jdbc.queryForObject("SELECT count(*) FROM information_schema.check_constraints WHERE constraint_name = 'meeting_host_authority_state_check'", Integer.class) > 0);
 
         Instant instant = Instant.parse("2026-11-29T12:34:56.123456Z");

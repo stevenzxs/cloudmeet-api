@@ -4,6 +4,7 @@ import com.jitsimeet.api.controller.HostRoleCheckController;
 import com.jitsimeet.api.domain.Meeting;
 import com.jitsimeet.api.dto.HostTokenRequest;
 import com.jitsimeet.api.mapper.MeetingMapper;
+import com.jitsimeet.api.config.PostgresIntegrationTestSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -11,8 +12,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.server.ResponseStatusException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Instant;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -21,14 +20,11 @@ import javax.crypto.spec.SecretKeySpec;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
-class DurableHostTransferTest {
+class DurableHostTransferTest extends PostgresIntegrationTestSupport {
     private static final String ROLE_CHECK_SECRET = "test-only-role-channel-secret-32-characters";
-    static final Path DB;
-    static { try { DB = Files.createTempDirectory("jitsi-transfer-").resolve("app.db"); }
-        catch (Exception e) { throw new ExceptionInInitializerError(e); } }
-    @DynamicPropertySource static void database(DynamicPropertyRegistry r) {
-        r.add("spring.datasource.url", () -> "jdbc:sqlite:" + DB);
-        r.add("jitsi-token.role-check-secret", () -> ROLE_CHECK_SECRET);
+    @DynamicPropertySource
+    static void roleCheckSecret(DynamicPropertyRegistry registry) {
+        registry.add("jitsi-token.role-check-secret", () -> ROLE_CHECK_SECRET);
     }
     @Autowired DurableHostTransferService service;
     @Autowired JitsiTokenService tokens;
@@ -101,8 +97,8 @@ class DurableHostTransferTest {
         assertThrows(ResponseStatusException.class, () -> service.rotate("987654321", original,
                 "op-one", "b@test/session", "instance-one"));
         assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM host_transfer_operation WHERE room_name='987654321'", Integer.class));
-        assertFalse(jdbc.queryForObject("SELECT sql FROM sqlite_master WHERE name='host_transfer_operation'", String.class)
-                .contains("host_key"));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM information_schema.columns "
+                + "WHERE table_schema='public' AND table_name='host_transfer_operation' AND column_name='host_key'", Integer.class));
     }
 
     @Test void failedRotationDoesNotLeaveSuccessfulOperation() {
@@ -195,7 +191,7 @@ class DurableHostTransferTest {
         service.rotate(room, tokens.hostIdentity(meeting), "op-meeting-expired",
                 "target@test/session", "instance-one");
         jdbc.update("UPDATE meeting SET scheduled_end_time=? WHERE room_name=?",
-                Instant.now().minusSeconds(60).toString(), room);
+                java.sql.Timestamp.from(Instant.now().minusSeconds(60)), room);
         assertThrows(ResponseStatusException.class, () -> service.complete(room, "op-meeting-expired",
                 "target@test/session", "instance-one"));
         assertFalse(fence.isActive(room));

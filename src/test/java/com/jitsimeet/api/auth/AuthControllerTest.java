@@ -5,11 +5,53 @@ import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.support.PropertySourcesPlaceholderConfigurer;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class AuthControllerTest {
+    @Test
+    void controllerCanBeConstructedBySpringWithRegistrationService() {
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.addBeanFactoryPostProcessor(new PropertySourcesPlaceholderConfigurer());
+            context.registerBean(AuthService.class, () -> mock(AuthService.class));
+            context.registerBean(UserService.class, () -> mock(UserService.class));
+            context.registerBean(SessionCookieService.class, () -> mock(SessionCookieService.class));
+            context.registerBean(AuthController.class);
+            context.refresh();
+
+            assertNotNull(context.getBean(AuthController.class));
+        }
+    }
+
+    @Test
+    void registrationReturnsPendingProfileWithoutCreatingSession() throws Exception {
+        var users = mock(UserService.class);
+        var auth = mock(AuthService.class);
+        var cookies = mock(SessionCookieService.class);
+        var profile = new com.jitsimeet.api.auth.dto.UserProfileResponse(
+            UUID.randomUUID(), "alice", "Alice", "爱丽丝", UserStatus.PENDING, UserRole.USER, Instant.now());
+        when(users.register(any())).thenReturn(profile);
+        var mvc = MockMvcBuilders.standaloneSetup(new AuthController(auth, users, cookies, 3600)).build();
+
+        mvc.perform(post("/auth/register").contentType("application/json")
+                .content("""
+                    {"account":"alice","password":"strong-password-123","englishName":"Alice","chineseName":"爱丽丝"}
+                    """))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.status").value("PENDING"))
+            .andExpect(jsonPath("$.role").value("USER"));
+        verify(auth, never()).login(anyString(), anyString(), any());
+        verify(cookies, never()).set(any(), anyString(), anyLong());
+    }
+
     @Test
     void approvedUserGetsOpaqueRotatingSessionAndProfileOnly() {
         var users = mock(UserService.class);

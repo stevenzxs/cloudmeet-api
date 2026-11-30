@@ -21,16 +21,25 @@ public class AdminUserService {
   String s=status==null||status.isBlank()?null:UserStatus.valueOf(status).name(); String query=q==null||q.isBlank()?null:q.trim();
   var rows=adminMapper.list(s,query,page,size).stream().map(AdminUserResponse::from).toList(); return new AdminUserPageResponse(rows,adminMapper.count(s,query),page,size);
  }
- @Transactional public boolean initializeBootstrap(String account,String password,String englishName,String chineseName,boolean production) {
-   jdbc.execute("SELECT pg_advisory_xact_lock(736281904)");
-   if(Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM user_account WHERE role='ADMIN')",Boolean.class))) return false;
-   if(account==null||account.isBlank()||password==null||password.length()<12||password.length()>AuthProperties.PASSWORD_MAX_LENGTH) {
-    if(production) throw new IllegalStateException("Initial administrator bootstrap credentials are required in production"); return false;
-   }
+  @Transactional public boolean initializeBootstrap(String account,String password,String englishName,String chineseName,boolean production) {
+    jdbc.execute("SELECT pg_advisory_xact_lock(736281904)");
+    if(Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM user_account WHERE role='ADMIN')",Boolean.class))) return false;
+    if(!validBootstrapCredentials(account,password,englishName,chineseName)) {
+     if(production) throw new IllegalStateException("Initial administrator bootstrap credentials are required in production");
+     return false;
+    }
    var admin=users.createInitialAdmin(account,englishName,chineseName,password);
    jdbc.update("INSERT INTO admin_bootstrap_metadata(id,admin_user_id) VALUES (1,?) ON CONFLICT (id) DO NOTHING",admin.getId());
    return true;
- }
+  }
+  private static boolean validBootstrapCredentials(String account,String password,String englishName,String chineseName) {
+   if(account==null||password==null||englishName==null||chineseName==null) return false;
+   account=account.trim(); englishName=englishName.trim(); chineseName=chineseName.trim();
+   return !account.isEmpty()&&account.length()<=AuthProperties.ACCOUNT_MAX_LENGTH&&account.matches(AuthProperties.ACCOUNT_PATTERN)
+     &&password.length()>=12&&password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=AuthProperties.PASSWORD_MAX_LENGTH
+     &&!englishName.isEmpty()&&englishName.length()<=AuthProperties.NAME_MAX_LENGTH
+     &&!chineseName.isEmpty()&&chineseName.length()<=AuthProperties.NAME_MAX_LENGTH;
+  }
  @Transactional public AdminUserResponse create(UUID actor,AdminCreateUserRequest request) {
   var password=Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes(24));
   var user=users.createAdminUser(request.account(),request.englishName(),request.chineseName(),password);

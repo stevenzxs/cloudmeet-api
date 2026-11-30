@@ -27,7 +27,7 @@ public class AdminUserMapper {
     }
     public int enable(UUID id, UUID actor) { return jdbc.update("UPDATE user_account SET status='APPROVED', disabled_by=NULL, disabled_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='DISABLED'", id); }
     public List<UserAccount> list(String status, String query, int page, int size) {
-        var sql = "SELECT * FROM user_account WHERE (? IS NULL OR status=?) AND (? IS NULL OR account ILIKE '%' || ? || '%' OR english_name ILIKE '%' || ? || '%' OR chinese_name ILIKE '%' || ? || '%') ORDER BY created_at DESC LIMIT ? OFFSET ?";
+        var sql = "SELECT * FROM user_account WHERE (?::varchar IS NULL OR status=?) AND (?::varchar IS NULL OR account ILIKE '%' || ? || '%' OR english_name ILIKE '%' || ? || '%' OR chinese_name ILIKE '%' || ? || '%') ORDER BY created_at DESC LIMIT ? OFFSET ?";
         return jdbc.query(sql, (rs, n) -> {
             var u = new UserAccount(); u.setId(rs.getObject("id", UUID.class)); u.setAccount(rs.getString("account"));
             u.setEnglishName(rs.getString("english_name")); u.setChineseName(rs.getString("chinese_name"));
@@ -36,7 +36,7 @@ public class AdminUserMapper {
         }, status, status, query, query, query, query, size, page * size);
     }
     public long count(String status, String query) {
-        return jdbc.queryForObject("SELECT count(*) FROM user_account WHERE (? IS NULL OR status=?) AND (? IS NULL OR account ILIKE '%' || ? || '%' OR english_name ILIKE '%' || ? || '%' OR chinese_name ILIKE '%' || ? || '%')", Long.class, status,status,query,query,query,query);
+        return jdbc.queryForObject("SELECT count(*) FROM user_account WHERE (?::varchar IS NULL OR status=?) AND (?::varchar IS NULL OR account ILIKE '%' || ? || '%' OR english_name ILIKE '%' || ? || '%' OR chinese_name ILIKE '%' || ? || '%')", Long.class, status,status,query,query,query,query);
     }
     public boolean hasAdmin() { return jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM user_account WHERE role='ADMIN')", Boolean.class); }
     public boolean markBootstrap(UUID id) { return jdbc.update("INSERT INTO admin_bootstrap_metadata(id, admin_user_id) VALUES (1, ?) ON CONFLICT (id) DO NOTHING", id) == 1; }

@@ -1,12 +1,11 @@
 package com.jitsimeet.api.service;
 
+import com.jitsimeet.api.config.PostgresIntegrationTestSupport;
 import com.jitsimeet.api.domain.Meeting;
 import com.jitsimeet.api.mapper.MeetingMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -22,15 +21,15 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
-class BannerLogoServiceTest {
+class BannerLogoServiceTest extends PostgresIntegrationTestSupport {
     private static final Path DIRECTORY;
     static {
         try { DIRECTORY = Files.createTempDirectory("jitsi-logos-"); }
         catch (Exception error) { throw new ExceptionInInitializerError(error); }
     }
 
-    @DynamicPropertySource static void configuration(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> "jdbc:sqlite:" + DIRECTORY.resolve("app.db"));
+    @org.springframework.test.context.DynamicPropertySource
+    static void configuration(org.springframework.test.context.DynamicPropertyRegistry registry) {
         registry.add("banner.logo-directory", () -> DIRECTORY.resolve("logos").toString());
     }
 
@@ -53,7 +52,7 @@ class BannerLogoServiceTest {
                 Files.getPosixFilePermissions(file));
     }
 
-    @Test void logoWriteHoldsDatabaseWriterLockUntilTransactionEnds() throws Exception {
+    @Test void logoWriteHoldsMeetingRowLockUntilTransactionEnds() throws Exception {
         String room = "876543215";
         var meeting = new Meeting(room, "subject", "", "A", "old-key", "creator",
                 Instant.now().minusSeconds(60), Instant.now().plusSeconds(600), Meeting.STATUS_RUNNING);
@@ -61,6 +60,8 @@ class BannerLogoServiceTest {
         var written = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var executor = Executors.newSingleThreadExecutor();
+        var rotationExecutor = Executors.newSingleThreadExecutor();
+        java.util.concurrent.Future<HostCredentialTransferService.Result> rotation;
         var writer = executor.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             logos.put(room, room, "locked.png", "old-key", new byte[] { 7 }, "image/png");
             written.countDown();
@@ -73,22 +74,17 @@ class BannerLogoServiceTest {
         }));
         try {
             assertTrue(written.await(10, TimeUnit.SECONDS));
-            // An independent connection cannot commit rotation while a logo write
-            // has touched the filesystem but its enclosing transaction is open.
-            try (var connection = java.sql.DriverManager.getConnection("jdbc:sqlite:" + DIRECTORY.resolve("app.db"));
-                 var statement = connection.createStatement()) {
-                statement.execute("PRAGMA busy_timeout=100");
-                var error = assertThrows(java.sql.SQLException.class, () -> statement.executeUpdate(
-                        "UPDATE meeting SET host_key='unauthorized-new-key' WHERE room_name='" + room + "'"));
-                assertEquals(5, error.getErrorCode()); // SQLITE_BUSY
-            }
+            rotation = rotationExecutor.submit(() -> transfers.rotate(room, tokens.hostIdentity(meeting), "op-logo-lock",
+                    "target@test/session", "instance-one"));
+            Thread.sleep(250);
+            assertFalse(rotation.isDone(), "host rotation must wait for the logo transaction's meeting row lock");
         } finally {
             release.countDown();
             try { writer.get(10, TimeUnit.SECONDS); }
             finally { executor.shutdownNow(); }
         }
-        var rotated = transfers.rotate(room, tokens.hostIdentity(meeting), "op-logo-lock",
-                "target@test/session", "instance-one");
+        var rotated = rotation.get(10, TimeUnit.SECONDS);
+        rotationExecutor.shutdownNow();
         assertThrows(ResponseStatusException.class,
                 () -> logos.delete(room, room, "locked.png", "old-key"));
         assertArrayEquals(new byte[] { 7 }, Files.readAllBytes(DIRECTORY.resolve("logos").resolve(room).resolve("locked.png")));

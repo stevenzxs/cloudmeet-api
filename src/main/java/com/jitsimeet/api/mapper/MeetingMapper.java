@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * 会议 Mapper，使用 MyBatis Plus 管理 SQLite 中的 meeting 表。
+ * 会议 Mapper，使用 MyBatis Plus 管理 PostgreSQL 中的 meeting 表。
  */
 @Mapper
 public interface MeetingMapper extends BaseMapper<Meeting> {

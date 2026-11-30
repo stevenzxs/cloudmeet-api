@@ -32,7 +32,6 @@ app:
     chinese-name: ${INITIAL_ADMIN_CHINESE_NAME:管理员}
 
 mybatis-plus:
-  type-handlers-package: com.jitsimeet.api.config.typehandler
   configuration:
     map-underscore-to-camel-case: true
   global-config:

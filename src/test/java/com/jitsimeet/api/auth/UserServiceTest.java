@@ -59,6 +59,15 @@ class UserServiceTest {
     }
 
     @Test
+    void rejectsPasswordsLongerThanBcryptUtf8ByteLimit() {
+        var password = "密".repeat(25);
+        assertTrue(password.length() <= AuthProperties.PASSWORD_MAX_LENGTH);
+        assertTrue(password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > AuthProperties.PASSWORD_MAX_LENGTH);
+        assertThrows(IllegalArgumentException.class,
+            () -> service.register(new RegisterRequest("unicode", password, "Unicode", "用户")));
+    }
+
+    @Test
     void duplicateAccountIsCaseInsensitiveAndNamesAreNotUnique() {
         service.register(new RegisterRequest("Alice", "A-strong-password-123", "Same", "同名"));
         var duplicate = assertThrows(DuplicateKeyException.class,

@@ -1,5 +1,6 @@
 package com.jitsimeet.api.lifecycle;
 
+import com.jitsimeet.api.config.PostgresIntegrationTestSupport;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -20,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-class LifecyclePythonVectorTest {
+class LifecyclePythonVectorTest extends PostgresIntegrationTestSupport {
     @TempDir Path temp;
 
     @Test void pythonMatrixPreservesUtf8ParentIndependenceAndResignedDuplicates() throws Exception {
@@ -29,8 +30,11 @@ class LifecyclePythonVectorTest {
             assertNotNull(input);
             matrix = new ObjectMapper().readTree(input);
         }
-        var ds = new DriverManagerDataSource("jdbc:sqlite:" + temp.resolve("matrix.db"));
+        var ds = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        org.flywaydb.core.Flyway.configure().dataSource(ds).load().migrate();
         var jdbc = new JdbcTemplate(ds);
+        jdbc.update("DELETE FROM lifecycle_event");
+        jdbc.update("DELETE FROM lifecycle_instance");
         var protocol = new LifecycleProtocol(new LifecycleProperties(Map.of(matrix.get("keyId").asText(),
                 new LifecycleProperties.Credential("prosody", matrix.get("secretBase64").asText())),
                 List.of("muc.meet.jitsi"), List.of("breakout.meet.jitsi")),
@@ -67,7 +71,11 @@ class LifecyclePythonVectorTest {
         }
         byte[] body = Base64.getDecoder().decode(v.get("bodyBase64").asText());
         assertEquals(v.get("bodySha256").asText(), HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(body)));
-        var ds = new DriverManagerDataSource("jdbc:sqlite:" + temp.resolve("vector.db"));
+        var ds = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        org.flywaydb.core.Flyway.configure().dataSource(ds).load().migrate();
+        var jdbc = new JdbcTemplate(ds);
+        jdbc.update("DELETE FROM lifecycle_event");
+        jdbc.update("DELETE FROM lifecycle_instance");
         var store = new LifecycleStore(ds);
         var protocol = new LifecycleProtocol(new LifecycleProperties(Map.of(v.get("keyId").asText(),
                 new LifecycleProperties.Credential("prosody", v.get("secretBase64").asText())),
@@ -89,6 +97,6 @@ class LifecyclePythonVectorTest {
                 .header("X-Lifecycle-Timestamp", v.get("timestamp").asText())
                 .header("X-Lifecycle-Signature", v.get("signature").asText()))
                 .andExpect(status().isUnauthorized());
-        assertEquals(1, new JdbcTemplate(ds).queryForObject("SELECT count(*) FROM lifecycle_event", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM lifecycle_event", Integer.class));
     }
 }

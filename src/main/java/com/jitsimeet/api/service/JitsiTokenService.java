@@ -39,11 +39,11 @@ public class JitsiTokenService {
      * @param displayName 主持人显示名
      * @return JWT 与过期时间
      */
-    public HostTokenResponse issueHostToken(Meeting meeting, String displayName) {
+    HostTokenResponse issueHostToken(Meeting meeting, String displayName) {
         return issueHostToken(meeting, hostIdentity(meeting), displayName, true);
     }
 
-    public HostTokenResponse issueHostToken(Meeting meeting, UserAccount user) {
+    HostTokenResponse issueHostToken(Meeting meeting, UserAccount user) {
         boolean owner = user.getId() != null && user.getId().toString().equals(meeting.getCreatorId());
         return issueHostToken(meeting, user.getId().toString(), user.getEnglishName(), owner);
     }

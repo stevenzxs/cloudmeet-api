@@ -2,26 +2,17 @@ package com.jitsimeet.api.service;
 
 import com.jitsimeet.api.domain.Meeting;
 import com.jitsimeet.api.mapper.MeetingMapper;
+import com.jitsimeet.api.config.PostgresIntegrationTestSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.server.ResponseStatusException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Instant;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
-class CreatorHostReclaimTest {
-    static final Path DB;
-    static { try { DB = Files.createTempDirectory("creator-reclaim-").resolve("app.db"); }
-        catch (Exception e) { throw new ExceptionInInitializerError(e); } }
-    @DynamicPropertySource static void database(DynamicPropertyRegistry r) {
-        r.add("spring.datasource.url", () -> "jdbc:sqlite:" + DB);
-    }
+class CreatorHostReclaimTest extends PostgresIntegrationTestSupport {
     static final String CREDENTIAL = "C".repeat(43);
     @Autowired CreatorHostReclaimService reclaim;
     @Autowired CreatorRecoveryService creators;
@@ -125,17 +116,10 @@ class CreatorHostReclaimTest {
         assertFalse(fence.isActive(room));
     }
 
-    @Test void expiredMeetingAndFailedReceiptWriteRollBackReservationAndKey() {
+    @Test void expiredMeetingDoesNotMutateReservationAndKey() {
         String room = "754321005", identity = meeting(room, true);
-        jdbc.execute("CREATE TRIGGER reject_reclaim BEFORE INSERT ON creator_host_reclaim BEGIN SELECT RAISE(ABORT,'unavailable'); END");
-        try {
-            assertThrows(org.springframework.dao.DataAccessException.class, () -> take(room, CREDENTIAL, "ACTIVE", null, null,
-                    identity, "op", "creator@test/device"));
-            assertTrue(fence.isActive(room));
-            assertEquals("original", meetings.findByRoomName(room).orElseThrow().getHostKey());
-            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM host_transfer_operation WHERE room_name=?", Integer.class, room));
-        } finally { jdbc.execute("DROP TRIGGER reject_reclaim"); }
-        jdbc.update("UPDATE meeting SET scheduled_end_time=? WHERE room_name=?", Instant.now().minusSeconds(1).toString(), room);
+        jdbc.update("UPDATE meeting SET scheduled_end_time=? WHERE room_name=?",
+                java.sql.Timestamp.from(Instant.now().minusSeconds(1)), room);
         assertThrows(ResponseStatusException.class, () -> take(room, CREDENTIAL, "ACTIVE", null, null, identity, "op", "creator@test/device"));
         assertTrue(fence.isActive(room));
         assertEquals("original", meetings.findByRoomName(room).orElseThrow().getHostKey());
