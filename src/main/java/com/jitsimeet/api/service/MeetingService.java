@@ -241,7 +241,7 @@ public class MeetingService {
                 .orElseThrow(() -> new ApiException(ApiErrorCode.MEETING_NOT_FOUND));
         assertHostKey(meeting, request == null ? null : request.hostKey());
         assertJoinable(meeting);
-        return jitsiTokenService.issueHostToken(meeting, user, JitsiTokenService.HostCredentialEvidence.validatedFor(roomName));
+        return jitsiTokenService.issueHostToken(meeting, user.getEnglishName());
     }
 
     /**

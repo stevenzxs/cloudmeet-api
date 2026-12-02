@@ -1,6 +1,7 @@
 package com.jitsimeet.api.service;
 
 import com.jitsimeet.api.domain.Meeting;
+import com.jitsimeet.api.config.JitsiTokenProperties;
 import com.jitsimeet.api.dto.HostTokenRequest;
 import com.jitsimeet.api.dto.HostTokenResponse;
 import com.jitsimeet.api.exception.ApiErrorCode;
@@ -14,7 +15,10 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Instant;
+import java.util.Base64;
 import java.util.Optional;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -69,9 +73,32 @@ class HostTokenAuthorizationTest {
     void issuesTokenOnlyForValidKey() {
         HostTokenResponse response = new HostTokenResponse("signed-token", Instant.now().plusSeconds(60));
         var user = approvedUser();
-        when(tokens.issueHostToken(meeting, user, JitsiTokenService.HostCredentialEvidence.validatedFor(ROOM))).thenReturn(response);
+        when(tokens.issueHostToken(meeting, user.getEnglishName())).thenReturn(response);
         assertSame(response, service.hostToken(ROOM, new HostTokenRequest(" " + KEY + " ", "spoofed"), user));
-        verify(tokens).issueHostToken(meeting, user, JitsiTokenService.HostCredentialEvidence.validatedFor(ROOM));
+        verify(tokens).issueHostToken(meeting, user.getEnglishName());
+    }
+
+    @Test
+    void issuedHostTokenUsesCanonicalHostIdentity() throws Exception {
+        var properties = new JitsiTokenProperties();
+        properties.setAppId("test-app");
+        properties.setAppSecret("test-only-secret");
+        properties.setDomain("meet.jitsi");
+        properties.setTtlHours(1);
+        var realTokens = new JitsiTokenService(properties);
+        var realService = new MeetingService(mapper, mock(MeetingBannerMapper.class), realTokens,
+                mock(CreatorRecoveryService.class), mock(HostAuthorityFence.class));
+        var user = approvedUser();
+
+        var response = realService.hostToken(ROOM, new HostTokenRequest(KEY, "spoofed"), user);
+        var payload = new ObjectMapper().readTree(Base64.getUrlDecoder().decode(response.token().split("\\.")[1]));
+        String identity = payload.path("context").path("user").path("id").asText();
+
+        assertTrue(identity.matches("host-v1-[A-Za-z0-9_-]{43}"));
+        assertNotEquals(user.getId().toString(), identity);
+        assertEquals("true", payload.path("context").path("user").path("moderator").asText());
+        assertEquals("owner", payload.path("context").path("user").path("affiliation").asText());
+        assertEquals(ROOM, payload.path("room").asText());
     }
 
     @Test
@@ -80,7 +107,7 @@ class HostTokenAuthorizationTest {
                 Instant.now().plusSeconds(600), Instant.now().plusSeconds(3600), Meeting.STATUS_SCHEDULED);
         var user = approvedUser();
         service.hostToken(ROOM, new HostTokenRequest(KEY, "主持人"), user);
-        verify(tokens).issueHostToken(meeting, user, JitsiTokenService.HostCredentialEvidence.validatedFor(ROOM));
+        verify(tokens).issueHostToken(meeting, user.getEnglishName());
     }
 
     private void assertRejected(String key, ApiErrorCode expected) {

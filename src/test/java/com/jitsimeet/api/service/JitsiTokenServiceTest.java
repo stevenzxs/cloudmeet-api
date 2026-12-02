@@ -56,6 +56,23 @@ class JitsiTokenServiceTest {
                 Base64.getUrlDecoder().decode(parts[2]));
     }
 
+    @Test
+    void hostTokenIdentityUsesCanonicalHostIdentityInsteadOfAccountUuid() throws Exception {
+        var user = new com.jitsimeet.api.auth.UserAccount();
+        user.setId(java.util.UUID.randomUUID());
+        user.setEnglishName("主持人");
+        var meeting = meeting(Instant.now().plusSeconds(3600));
+
+        HostTokenResponse response = service.issueHostToken(meeting, user.getEnglishName());
+        JsonNode payload = new ObjectMapper().readTree(Base64.getUrlDecoder().decode(response.token().split("\\.")[1]));
+        String identity = payload.path("context").path("user").path("id").asText();
+
+        assertTrue(identity.matches("host-v1-[A-Za-z0-9_-]{43}"));
+        assertNotEquals(user.getId().toString(), identity);
+        assertTrue(payload.path("context").path("user").path("moderator").asBoolean());
+        assertEquals("owner", payload.path("context").path("user").path("affiliation").asText());
+    }
+
     private Meeting meeting(Instant end) {
         return new Meeting("123456789", "会议", "", "主持人", "key", "creator",
                 Instant.now().minusSeconds(60), end, Meeting.STATUS_RUNNING);

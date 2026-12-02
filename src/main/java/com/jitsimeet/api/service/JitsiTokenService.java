@@ -2,7 +2,6 @@ package com.jitsimeet.api.service;
 
 import com.jitsimeet.api.config.JitsiTokenProperties;
 import com.jitsimeet.api.domain.Meeting;
-import com.jitsimeet.api.auth.UserAccount;
 import com.jitsimeet.api.dto.HostTokenResponse;
 import com.jitsimeet.api.exception.ApiErrorCode;
 import com.jitsimeet.api.exception.ApiException;
@@ -41,26 +40,6 @@ public class JitsiTokenService {
      */
     HostTokenResponse issueHostToken(Meeting meeting, String displayName) {
         return issueHostToken(meeting, hostIdentity(meeting), displayName, true);
-    }
-
-    HostTokenResponse issueHostToken(Meeting meeting, UserAccount user) {
-        boolean owner = user.getId() != null && user.getId().toString().equals(meeting.getCreatorId());
-        return issueHostToken(meeting, user.getId().toString(), user.getEnglishName(), owner);
-    }
-
-    HostTokenResponse issueHostToken(Meeting meeting, UserAccount user, HostCredentialEvidence hostCredential) {
-        boolean owner = user.getId() != null && user.getId().toString().equals(meeting.getCreatorId());
-        boolean credentialProvesHost = hostCredential != null && hostCredential.provesHostFor(meeting.getRoomName());
-        return issueHostToken(meeting, user.getId().toString(), user.getEnglishName(), owner || credentialProvesHost);
-    }
-
-    static final class HostCredentialEvidence {
-        private final String roomName;
-        private HostCredentialEvidence(String roomName) { this.roomName = roomName; }
-        static HostCredentialEvidence validatedFor(String roomName) { return new HostCredentialEvidence(roomName); }
-        boolean provesHostFor(String roomName) { return this.roomName.equals(roomName); }
-        @Override public boolean equals(Object other) { return other instanceof HostCredentialEvidence evidence && roomName.equals(evidence.roomName); }
-        @Override public int hashCode() { return roomName.hashCode(); }
     }
 
     private HostTokenResponse issueHostToken(Meeting meeting, String identity, String displayName, boolean moderator) {
