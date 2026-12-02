@@ -9,6 +9,7 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.context.support.PropertySourcesPlaceholderConfigurer;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -17,6 +18,43 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class AuthControllerTest {
+    @Test
+    void mobileLoginReturnsBearerCredentialWithoutSettingCookieAndMobileMeUsesBearer() throws Exception {
+        var auth = mock(AuthService.class);
+        var cookies = mock(SessionCookieService.class);
+        var profile = new com.jitsimeet.api.auth.dto.UserProfileResponse(
+            UUID.randomUUID(), "alice", "Alice", "爱丽丝", UserStatus.APPROVED, UserRole.USER, Instant.now());
+        when(auth.login("alice", "secret")).thenReturn(new AuthService.LoginResult(profile, "mobile-session-credential"));
+        when(auth.current("mobile-session-credential")).thenReturn(Optional.of(profile));
+        var mvc = MockMvcBuilders.standaloneSetup(new AuthController(auth, mock(UserService.class), cookies, 3600)).build();
+
+        mvc.perform(post("/auth/mobile/login").contentType("application/json")
+                .content("{\"account\":\"alice\",\"password\":\"secret\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.tokenType").value("Bearer"))
+            .andExpect(jsonPath("$.accessToken").value("mobile-session-credential"))
+            .andExpect(jsonPath("$.profile.account").value("alice"));
+        verify(cookies, never()).set(any(), anyString(), anyLong());
+
+        mvc.perform(get("/auth/mobile/me").header("Authorization", "Bearer mobile-session-credential"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.account").value("alice"));
+        verify(auth).current("mobile-session-credential");
+    }
+
+    @Test
+    void mobileLogoutRevokesOnlyBearerCredentialAndDoesNotClearCookie() throws Exception {
+        var auth = mock(AuthService.class);
+        var cookies = mock(SessionCookieService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new AuthController(auth, mock(UserService.class), cookies, 3600)).build();
+
+        mvc.perform(post("/auth/mobile/logout").header("Authorization", "Bearer this-mobile-session"))
+            .andExpect(status().isOk());
+
+        verify(auth).logout("this-mobile-session");
+        verify(cookies, never()).clear(any());
+    }
+
     @Test
     void controllerCanBeConstructedBySpringWithRegistrationService() {
         try (var context = new AnnotationConfigApplicationContext()) {
@@ -107,6 +145,29 @@ class AuthControllerTest {
         limiter.check("alice"); limiter.recordFailure("alice");
         limiter.check("alice"); limiter.recordFailure("alice");
         assertThrows(LoginRateLimiter.RateLimitedException.class, () -> limiter.check("alice"));
+    }
+
+    @Test
+    void mobileLoginCreatesIndependentSessionInsteadOfRevokingExistingCookieSession() {
+        var users = mock(UserService.class);
+        var sessions = new InMemorySessionRepository();
+        var user = user(UserStatus.APPROVED);
+        when(users.findByNormalizedAccount("alice")).thenReturn(Optional.of(user));
+        when(users.findById(user.getId())).thenReturn(Optional.of(user));
+        when(users.matchesPassword("secret", "hash")).thenReturn(true);
+        when(users.profile(user)).thenReturn(new com.jitsimeet.api.auth.dto.UserProfileResponse(
+            user.getId(), "alice", "Alice", "爱丽丝", UserStatus.APPROVED, UserRole.USER, Instant.now()));
+        var service = new AuthService(users, sessions, new LoginRateLimiter(20, 60, true), 3600, true);
+
+        var cookieLogin = service.login("alice", "secret");
+        var mobileLogin = service.login("alice", "secret");
+
+        assertNotEquals(cookieLogin.sessionId(), mobileLogin.sessionId());
+        assertTrue(service.current(cookieLogin.sessionId()).isPresent());
+        assertTrue(service.current(mobileLogin.sessionId()).isPresent());
+        service.logout(mobileLogin.sessionId());
+        assertTrue(service.current(cookieLogin.sessionId()).isPresent());
+        assertTrue(service.current(mobileLogin.sessionId()).isEmpty());
     }
 
     private static UserAccount user(UserStatus status) {

@@ -25,8 +25,8 @@ public class CsrfConfiguration {
     SecurityFilterChain securityFilterChain(HttpSecurity http, SessionAuthenticationFilter sessionFilter, CsrfTokenRepository csrfTokenRepository) throws Exception {
         var handler=new CsrfTokenRequestAttributeHandler(); handler.setCsrfRequestAttributeName(null);
         http.csrf(c -> c.csrfTokenRepository(csrfTokenRepository)
-                .csrfTokenRequestHandler(handler)
-                .ignoringRequestMatchers(hostRoleCheckCsrfExemption()))
+            .csrfTokenRequestHandler(handler)
+                .ignoringRequestMatchers(hostRoleCheckCsrfExemption(), mobileBearerCsrfExemption()))
             .authorizeHttpRequests(a -> a.requestMatchers("/admin/**").hasRole("ADMIN")
                 .requestMatchers("/open/desktop/meetings", "/open/desktop/meetings/**").authenticated()
                 .anyRequest().permitAll())
@@ -39,6 +39,13 @@ public class CsrfConfiguration {
             String contextPath = request.getContextPath();
             String path = request.getRequestURI().substring(contextPath == null ? 0 : contextPath.length());
             return path.startsWith("/internal/host-role/v1/");
+        };
+    }
+    static RequestMatcher mobileBearerCsrfExemption() {
+        return request -> {
+            String contextPath = request.getContextPath();
+            String path = request.getRequestURI().substring(contextPath == null ? 0 : contextPath.length());
+            return path.startsWith("/auth/mobile/");
         };
     }
     @Bean

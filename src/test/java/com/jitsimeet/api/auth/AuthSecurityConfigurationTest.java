@@ -24,6 +24,20 @@ class AuthSecurityConfigurationTest {
     }
 
     @Test
+    void bearerMobileAuthRoutesAreExcludedFromCsrfButBrowserAuthRemainsProtected() {
+        var matcher = CsrfConfiguration.mobileBearerCsrfExemption();
+        var mobileLogout = new MockHttpServletRequest("POST", "/mapi/auth/mobile/logout");
+        mobileLogout.setContextPath("/mapi");
+        var mobileLogin = new MockHttpServletRequest("POST", "/mapi/auth/mobile/login");
+        mobileLogin.setContextPath("/mapi");
+        var browserLogout = new MockHttpServletRequest("POST", "/mapi/auth/logout");
+        browserLogout.setContextPath("/mapi");
+        assertTrue(matcher.matches(mobileLogout));
+        assertTrue(matcher.matches(mobileLogin));
+        assertFalse(matcher.matches(browserLogout));
+    }
+
+    @Test
     void securityChainFilterAuthenticatesValidSessionCookie() throws Exception {
         var auth=Mockito.mock(AuthService.class);
         var cookies=new SessionCookieService();
@@ -43,12 +57,52 @@ class AuthSecurityConfigurationTest {
     }
 
     @Test
+    void mobileRouteUsesOnlyBearerWhileBrowserRouteContinuesUsingCookie() throws Exception {
+        var auth = Mockito.mock(AuthService.class);
+        var cookies = new SessionCookieService();
+        var profile = new com.jitsimeet.api.auth.dto.UserProfileResponse(java.util.UUID.randomUUID(), "alice", "Alice", "爱丽丝", UserStatus.APPROVED, UserRole.USER, java.time.Instant.now());
+        Mockito.when(auth.current("mobile-known-token")).thenReturn(java.util.Optional.of(profile));
+        Mockito.when(auth.current("cookie-known-session")).thenReturn(java.util.Optional.of(profile));
+        var filter = new SessionAuthenticationFilter(auth, cookies);
+
+        var mobile = new MockHttpServletRequest("GET", "/auth/mobile/me");
+        mobile.addHeader("Authorization", "Bearer mobile-known-token");
+        jakarta.servlet.FilterChain observedMobile = (request, response) ->
+            assertEquals(profile, SecurityContextHolder.getContext().getAuthentication().getPrincipal());
+        filter.doFilter(mobile, new MockHttpServletResponse(), observedMobile);
+        Mockito.verify(auth).current("mobile-known-token");
+
+        var mobileWithCookie = new MockHttpServletRequest("GET", "/auth/mobile/me");
+        mobileWithCookie.addHeader("Authorization", "Bearer mobile-known-token");
+        mobileWithCookie.setCookies(new jakarta.servlet.http.Cookie(SessionCookieService.COOKIE_NAME, "cookie-known-session"));
+        filter.doFilter(mobileWithCookie, new MockHttpServletResponse(), new MockFilterChain());
+        Mockito.verify(auth, Mockito.times(2)).current("mobile-known-token");
+        Mockito.verify(auth, Mockito.never()).current("cookie-known-session");
+
+        var browser = new MockHttpServletRequest("GET", "/auth/me");
+        browser.addHeader("Authorization", "Bearer mobile-known-token");
+        browser.setCookies(new jakarta.servlet.http.Cookie(SessionCookieService.COOKIE_NAME, "cookie-known-session"));
+        jakarta.servlet.FilterChain observedCookie = (request, response) ->
+            assertEquals(profile, SecurityContextHolder.getContext().getAuthentication().getPrincipal());
+        filter.doFilter(browser, new MockHttpServletResponse(), observedCookie);
+        Mockito.verify(auth).current("cookie-known-session");
+
+        var malformedBearer = new MockHttpServletRequest("GET", "/auth/mobile/me");
+        malformedBearer.addHeader("Authorization", "Basic not-a-bearer");
+        filter.doFilter(malformedBearer, new MockHttpServletResponse(), new MockFilterChain());
+        Mockito.verify(auth, Mockito.never()).current("Basic not-a-bearer");
+    }
+
+    @Test
     void cookieContractsHaveExpectedFlagsAndBootstrapHeaderNames() {
         var response = new MockHttpServletResponse();
         new SessionCookieService().set(response, SessionCookieService.newSessionId(), 300);
         var cookie = response.getHeader("Set-Cookie");
         assertTrue(cookie.contains("Path=/mapi")); assertTrue(cookie.contains("HttpOnly"));
-        assertTrue(cookie.contains("Secure")); assertTrue(cookie.contains("SameSite=Lax"));
+        assertTrue(cookie.contains("Secure")); assertTrue(cookie.contains("SameSite=None"));
+        var cleared = new MockHttpServletResponse();
+        new SessionCookieService().clear(cleared);
+        assertTrue(cleared.getHeader("Set-Cookie").contains("SameSite=None"));
         var csrf = new CsrfConfiguration().csrfTokenRepository();
         assertEquals("X-XSRF-TOKEN", csrf.generateToken(new MockHttpServletRequest()).getHeaderName());
         csrf.saveToken(csrf.generateToken(new MockHttpServletRequest()), new MockHttpServletRequest(), response);

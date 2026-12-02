@@ -14,9 +14,9 @@ public class SessionCookieService {
     private static final SecureRandom RANDOM = new SecureRandom();
     public static String newSessionId() { byte[] bytes = new byte[32]; RANDOM.nextBytes(bytes); return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes); }
     public void set(HttpServletResponse response, String id, long maxAge) {
-        response.addHeader(HttpHeaders.SET_COOKIE, COOKIE_NAME + "=" + id + "; Path=/mapi; Max-Age=" + maxAge + "; HttpOnly; Secure; SameSite=Lax");
+        response.addHeader(HttpHeaders.SET_COOKIE, COOKIE_NAME + "=" + id + "; Path=/mapi; Max-Age=" + maxAge + "; HttpOnly; Secure; SameSite=None");
     }
-    public void clear(HttpServletResponse response) { response.addHeader(HttpHeaders.SET_COOKIE, COOKIE_NAME + "=; Path=/mapi; Max-Age=0; HttpOnly; Secure; SameSite=Lax"); }
+    public void clear(HttpServletResponse response) { response.addHeader(HttpHeaders.SET_COOKIE, COOKIE_NAME + "=; Path=/mapi; Max-Age=0; HttpOnly; Secure; SameSite=None"); }
     public String read(jakarta.servlet.http.HttpServletRequest request) {
         Cookie[] cookies = request.getCookies();
         if (cookies != null) for (var cookie : cookies) if (COOKIE_NAME.equals(cookie.getName())) return cookie.getValue();

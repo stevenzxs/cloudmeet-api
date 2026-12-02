@@ -11,11 +11,13 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
+import java.util.Optional;
 
 @RestController
 @RequestMapping("/auth")
 public class AuthController {
     public record LoginRequest(@NotBlank String account, @NotBlank String password) { }
+    public record MobileLoginResponse(String tokenType, String accessToken, long expiresIn, UserProfileResponse profile) { }
     private final AuthService auth;
     private final UserService users;
     private final SessionCookieService cookies;
@@ -34,6 +36,34 @@ public class AuthController {
         try { var result=auth.login(body.account(),body.password(),cookies.read(request)); cookies.set(response,result.sessionId(),sessionSeconds); return result.profile(); }
         catch (LoginRateLimiter.RateLimitedException e) { throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Login temporarily unavailable"); }
         catch (AuthService.AuthenticationFailedException e) { throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Invalid account or password"); }
+    }
+    @PostMapping("/mobile/login")
+    public MobileLoginResponse mobileLogin(@Valid @RequestBody LoginRequest body) {
+        try {
+            var result = auth.login(body.account(), body.password());
+            return new MobileLoginResponse("Bearer", result.sessionId(), sessionSeconds, result.profile());
+        } catch (LoginRateLimiter.RateLimitedException e) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Login temporarily unavailable");
+        } catch (AuthService.AuthenticationFailedException e) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid account or password");
+        }
+    }
+
+    @PostMapping("/mobile/logout")
+    public void mobileLogout(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        auth.logout(bearerCredential(authorization));
+    }
+
+    @GetMapping("/mobile/me")
+    public UserProfileResponse mobileMe(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        return auth.current(bearerCredential(authorization))
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+    }
+
+    static String bearerCredential(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) return null;
+        var credential = authorization.substring(7).trim();
+        return credential.isEmpty() ? null : credential;
     }
     @PostMapping("/logout")
     public void logout(HttpServletRequest request, HttpServletResponse response) { auth.logout(cookies.read(request)); cookies.clear(response); }

@@ -6,7 +6,7 @@
 
 **Architecture:** 阶段一 Android 使用 API 独立签发、可撤销的移动端会话凭据；Web/Electron 保持 Cookie 会话，Android 继续沿用现有会议身份与入会路径。后续阶段再统一账号会议 JWT 并实现 Prosody 替换。阶段 0 的未决 Prosody 验证阻断替换阶段，不阻断独立的移动登录。
 
-**Tech Stack:** Spring Boot / Java（`jitsi-meet-api`）、React Native / TypeScript（`jitsi-android`）、现有 CloudMeet Vue/Web 与 Electron 客户端、Prosody Lua 插件与部署配置、JUnit、Jest/现有测试、真实/容器化 Jitsi 集成环境（按仓库实际配置确认）。
+**Tech Stack:** Spring Boot / Java（`jitsi-meet-api`）、React Native / TypeScript（`jitsi-android`）、现有 API JUnit 与 Android Jest/TypeScript tooling；secure-storage 依赖按 Android 当前 RN/Gradle 版本核实后选定。
 
 **Spec:** `docs/superpowers/specs/2026-12-02-cloudmeet-native-mobile-auth-and-meeting-replacement-design.md`
 
@@ -21,11 +21,11 @@
 
 ## Review Focus
 
-- 同账号两个设备并发登录/退出时会话是否隔离？测试：移动会话 login/logout 与 Cookie session 并存、仅撤销当前移动会话。
-- 恶意客户端能否伪造 `user.id`、room 或 moderator 并踢人/升权？测试：伪造 claims、错误 room 和普通 token moderator 负向用例。
-- MUC 同时入场和旧 participant 重连会不会留双份或踢空房？测试：真实 Prosody 并发 join、重连和失败注入。
-- 现有匿名/访客/主持人会议路径是否被登录门禁错误改变？测试：Web/Electron/Android 兼容矩阵。
-- Android 的存储损坏、离线、服务端撤销、账号禁用是否安全失败且可恢复？测试：启动恢复、API 401/403、网络失败和安全存储读写失败。
+- 移动 bearer 是否意外被 Cookie fallback 覆盖或 Cookie logout 撤销错误会话？API 测试验证 credential source isolation。
+- 新登录是否撤销已有移动/Web 会话？测试同账号多个移动 session 与 Cookie 并存。
+- Android 安全存储为空、损坏、不可用或离线时是否能恢复？测试恢复失败、网络暂不可用和存储异常。
+- 登录门禁是否意外阻止匿名/访客会议或改动主持人 token？测试现有 meetingService 行为回归。
+- logout、401、账号禁用后的凭据是否残留或被错误复用？测试单会话撤销与冷启动恢复。
 
 ---
 
@@ -33,7 +33,7 @@
 
 每完成一个阶段的验证，必须更新本计划中的阶段状态、命令/环境、测试结果、证据链接或日志位置、缺陷和风险、批准继续与否。验证失败时先修订设计/计划或停工，不将未验证假设继续传递给后续阶段。多个仓库分别提交；不要把协调计划误当作跨仓库单一原子提交。每阶段代码完成后由用户确认是否进入下一阶段，除非用户另行明确授权连续实施。
 
-### 阶段 0：现状盘点与 Prosody 技术可行性（阻断门）
+### 阶段 0：现状盘点与 Prosody 技术可行性（后续替换准入门）
 
 **目的：** 证明稳定账号身份确实能到达 Prosody 入场逻辑，并确定安全替换位置、权限和竞态语义。
 
@@ -93,23 +93,7 @@
 
 **阶段 2 回填：** 状态 `未开始`；hook/并发策略：待填；测试/证据：待填；准入决定：待填。
 
-### 阶段 3（后续）：Web/Electron 账号会议身份互通
-
-**前置条件：** 后续账号会议身份与替换阶段获批且可在集成环境验证。
-
-**目标仓库/候选位置：** `jitsi-meet-web/src/api/`、`src/components/MeetingStage.vue`、store；`jitsi-meet-electron/src/main.js` 和 renderer bridge/token 流程。不得在 Electron 主进程暴露 Jitsi signing secret。
-
-- [ ] 为 Web Cookie principal 获取/使用普通账号 meeting JWT 增加失败测试；确认主持人 token 续签、游客/匿名流程保持权限兼容。
-- [ ] 实现 Web token 获取和会议加入集成；账号 ID 只由认证 API 推导，浏览器仍只持有 Cookie 会话。
-- [ ] 为 Electron 登录后及会话失效路径补充测试，使用受控 API/renderer 通道，不复制 Cookie/token。
-- [ ] 实现 Electron 普通账号 token 获取/注入；保持最小权限 IPC 边界，不暴露 signing secret。
-- [ ] 验证跨端会议加入替换，且账号会话保持有效。
-- [ ] 执行 Web/Electron 类型检查、lint、测试并记录兼容差异。
-- [ ] **阶段门：** 列出实际适配的各客户端路径、测试证据和未迁移 legacy path。
-
-**阶段 3 回填：** 状态 `未开始`；secure storage：待填；命令/设备/证据：待填；准入决定：待填。
-
-### 阶段 4：Android 原生认证和会话恢复
+### 阶段 3：Android 原生认证和会话恢复
 
 **前置条件：** 阶段 1 移动 API 契约已冻结。Android 登录实现不依赖 Web/Electron 会议身份改造或 Prosody 替换。
 
@@ -124,7 +108,22 @@
 - [ ] 运行 `npm run tsc:native`、`npm run lint:ci` 和相关测试；目标设备回归冷启动、密码错误、过期、离线、logout、游客/主持人会议加入。
 - [ ] **阶段门：** 回填 secure storage、导航门禁、验证命令/设备/结果；未达标则修正设计。
 
-**阶段 4 回填：** 状态 `未开始`；路径/版本：待填；命令/证据：待填；准入决定：待填。
+**阶段 3 回填：** 状态 `未开始`；secure storage/路径/版本：待填；命令/设备/证据：待填；准入决定：待填。
+
+### 阶段 4（后续）：Web/Electron 账号会议身份互通
+
+**前置条件：** 后续账号会议身份与替换阶段获批且可在集成环境验证。
+
+**目标仓库/候选位置：** `jitsi-meet-web/src/api/`、`src/components/MeetingStage.vue`、store；`jitsi-meet-electron/src/main.js` 和 renderer bridge/token 流程。不得在 Electron 主进程暴露 Jitsi signing secret。
+
+- [ ] 为 Web Cookie principal 获取普通账号 meeting JWT 增加测试；确认主持人 token、游客/匿名流程兼容。
+- [ ] 实现 Web token 获取和会议加入；账号 ID 只由认证 API 推导，浏览器仍只持有 Cookie。
+- [ ] 为 Electron 登录后及会话失效路径补测试，使用受控 API/renderer 通道，不复制 Cookie/token。
+- [ ] 实现 Electron 普通账号 token 获取/注入；保持最小权限 IPC 边界，不暴露 signing secret。
+- [ ] 验证跨端会议替换且账号会话保持有效；执行 Web/Electron 检查与测试。
+- [ ] **阶段门：** 列出适配路径、测试证据和未迁移 legacy path。
+
+**阶段 4 回填：** 状态 `未开始`；Web/Electron 路径与命令/证据：待填；准入决定：待填。
 
 ### 阶段 5（后续）：跨端会议 E2E、发布与回滚验收
 

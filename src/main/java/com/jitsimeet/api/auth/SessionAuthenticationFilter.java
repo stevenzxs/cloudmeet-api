@@ -19,7 +19,8 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
     public SessionAuthenticationFilter(AuthService auth, SessionCookieService cookies) { this.auth=auth; this.cookies=cookies; }
     @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
         throws ServletException, IOException {
-        var id=cookies.read(request);
+        var mobileRoute = request.getRequestURI().substring(request.getContextPath() == null ? 0 : request.getContextPath().length()).startsWith("/auth/mobile/");
+        var id = mobileRoute ? AuthController.bearerCredential(request.getHeader("Authorization")) : cookies.read(request);
         if (id != null) auth.current(id).ifPresent(profile -> SecurityContextHolder.getContext().setAuthentication(
             new UsernamePasswordAuthenticationToken(profile, null, java.util.List.of(new SimpleGrantedAuthority("ROLE_" + profile.role().name())))));
         try { chain.doFilter(request,response); }
