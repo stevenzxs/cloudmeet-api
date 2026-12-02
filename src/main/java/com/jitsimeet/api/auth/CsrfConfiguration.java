@@ -45,6 +45,8 @@ public class CsrfConfiguration {
     CsrfTokenRepository csrfTokenRepository() {
         var repository=CookieCsrfTokenRepository.withHttpOnlyFalse();
         repository.setCookiePath("/mapi"); repository.setCookieName("XSRF-TOKEN"); repository.setHeaderName("X-XSRF-TOKEN");
+        repository.setSecure(true);
+        repository.setCookieCustomizer(cookie -> cookie.sameSite("None"));
         return repository;
     }
 }

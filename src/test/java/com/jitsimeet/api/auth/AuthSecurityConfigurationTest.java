@@ -51,6 +51,13 @@ class AuthSecurityConfigurationTest {
         assertTrue(cookie.contains("Secure")); assertTrue(cookie.contains("SameSite=Lax"));
         var csrf = new CsrfConfiguration().csrfTokenRepository();
         assertEquals("X-XSRF-TOKEN", csrf.generateToken(new MockHttpServletRequest()).getHeaderName());
+        csrf.saveToken(csrf.generateToken(new MockHttpServletRequest()), new MockHttpServletRequest(), response);
+        var csrfCookie = response.getCookies().length > 1 ? response.getCookies()[1] : null;
+        assertNotNull(csrfCookie);
+        assertEquals("XSRF-TOKEN", csrfCookie.getName());
+        assertEquals("/mapi", csrfCookie.getPath());
+        assertTrue(csrfCookie.getSecure());
+        assertEquals("None", csrfCookie.getAttribute("SameSite"));
     }
 
     @Test
