@@ -1,7 +1,6 @@
 package com.jitsimeet.api.auth;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
@@ -9,10 +8,21 @@ import org.springframework.security.web.csrf.InvalidCsrfTokenException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.mock.web.MockFilterChain;
 import org.mockito.Mockito;
+import org.springframework.mock.web.MockHttpServletRequest;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class AuthSecurityConfigurationTest {
+    @Test
+    void serverToServerHostRoleChecksAreExcludedFromCsrf() {
+        var matcher = CsrfConfiguration.hostRoleCheckCsrfExemption();
+        var check = new MockHttpServletRequest("POST", "/mapi/internal/host-role/v1/check");
+        check.setContextPath("/mapi");
+        var adjacentInternalEndpoint = new MockHttpServletRequest("POST", "/internal/other/check");
+        assertTrue(matcher.matches(check));
+        assertFalse(matcher.matches(adjacentInternalEndpoint));
+    }
+
     @Test
     void securityChainFilterAuthenticatesValidSessionCookie() throws Exception {
         var auth=Mockito.mock(AuthService.class);

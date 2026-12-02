@@ -10,6 +10,7 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 
 @Configuration
@@ -23,13 +24,22 @@ public class CsrfConfiguration {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, SessionAuthenticationFilter sessionFilter, CsrfTokenRepository csrfTokenRepository) throws Exception {
         var handler=new CsrfTokenRequestAttributeHandler(); handler.setCsrfRequestAttributeName(null);
-        http.csrf(c -> c.csrfTokenRepository(csrfTokenRepository).csrfTokenRequestHandler(handler))
+        http.csrf(c -> c.csrfTokenRepository(csrfTokenRepository)
+                .csrfTokenRequestHandler(handler)
+                .ignoringRequestMatchers(hostRoleCheckCsrfExemption()))
             .authorizeHttpRequests(a -> a.requestMatchers("/admin/**").hasRole("ADMIN")
                 .requestMatchers("/open/desktop/meetings", "/open/desktop/meetings/**").authenticated()
                 .anyRequest().permitAll())
             .httpBasic(b -> b.disable()).formLogin(f -> f.disable())
             .addFilterBefore(sessionFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
+    }
+    static RequestMatcher hostRoleCheckCsrfExemption() {
+        return request -> {
+            String contextPath = request.getContextPath();
+            String path = request.getRequestURI().substring(contextPath == null ? 0 : contextPath.length());
+            return path.startsWith("/internal/host-role/v1/");
+        };
     }
     @Bean
     CsrfTokenRepository csrfTokenRepository() {

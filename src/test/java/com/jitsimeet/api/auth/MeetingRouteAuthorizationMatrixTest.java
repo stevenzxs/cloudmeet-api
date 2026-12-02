@@ -47,6 +47,18 @@ class MeetingRouteAuthorizationMatrixTest {
     @org.springframework.boot.test.mock.mockito.MockBean private BannerLogoService logoService;
 
     @Test
+    void serverToServerHostRoleEndpointDoesNotRequireCsrfButOtherInternalPostsDo() throws Exception {
+        mvc.perform(post("/internal/host-role/v1/check")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/internal/other/check")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void allRoutesRejectAnonymousAndEveryNonApprovedStatus() throws Exception {
         profiles.clear();
         when(authService.current(anyString())).thenAnswer(call -> Optional.ofNullable(profiles.get(call.getArgument(0))));
