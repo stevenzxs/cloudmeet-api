@@ -7,7 +7,7 @@ import jakarta.validation.constraints.AssertTrue;
 
 public record RegisterRequest(
     @NotBlank String account,
-    @NotBlank @Size(min = 12, max = AuthProperties.PASSWORD_MAX_LENGTH) String password,
+    @NotBlank @Size(min = 8, max = AuthProperties.PASSWORD_MAX_LENGTH) String password,
     @NotBlank @Size(max = AuthProperties.NAME_MAX_LENGTH) String englishName,
     @NotBlank @Size(max = AuthProperties.NAME_MAX_LENGTH) String chineseName
 ) {

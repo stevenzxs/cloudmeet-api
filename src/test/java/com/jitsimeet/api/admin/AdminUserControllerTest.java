@@ -36,4 +36,23 @@ class AdminUserControllerTest {
         service.disable(actor,target);
         Mockito.verify(sessions).revokeAllForUser(target); Mockito.verify(audit).record(actor,target,"USER_DISABLED");
     }
+
+    @Test void passwordActionsAuditChangesWithoutRevokingSessionsOrForcingChangeAtLogin() {
+        var users=Mockito.mock(UserService.class); var userMapper=Mockito.mock(UserMapper.class); var adminMapper=Mockito.mock(AdminUserMapper.class);
+        var sessions=Mockito.mock(SessionRepository.class); var audit=Mockito.mock(AdminAuditMapper.class);
+        var service=new AdminUserService(users,userMapper,adminMapper,sessions,audit,Mockito.mock(javax.sql.DataSource.class));
+        var target=UUID.randomUUID(); var actor=UUID.randomUUID();
+        var user=new UserAccount(); user.setId(target);
+        Mockito.when(userMapper.findById(target)).thenReturn(java.util.Optional.of(user));
+
+        var temporary=service.resetPassword(actor,target);
+        assertNotNull(temporary);
+        assertTrue(temporary.length() >= 8);
+        service.setPassword(actor,target,"12345678");
+
+        Mockito.verify(audit).record(actor,target,"USER_PASSWORD_RESET");
+        Mockito.verify(audit).record(actor,target,"USER_PASSWORD_CHANGED");
+        Mockito.verify(sessions,Mockito.never()).revokeAllForUser(target);
+        Mockito.verify(users,Mockito.times(2)).setAdminPassword(Mockito.eq(target),Mockito.anyString());
+    }
 }

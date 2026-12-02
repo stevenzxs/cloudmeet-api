@@ -18,7 +18,12 @@ public class AdminUserController {
  @PostMapping("/{id}/approve") @ResponseStatus(HttpStatus.NO_CONTENT) public void approve(@PathVariable UUID id) { service.approve(requireAdmin(),id); }
  @PostMapping("/{id}/reject") @ResponseStatus(HttpStatus.NO_CONTENT) public void reject(@PathVariable UUID id) { service.reject(requireAdmin(),id); }
  @PostMapping("/{id}/disable") @ResponseStatus(HttpStatus.NO_CONTENT) public void disable(@PathVariable UUID id) { service.disable(requireAdmin(),id); }
- @PostMapping("/{id}/enable") @ResponseStatus(HttpStatus.NO_CONTENT) public void enable(@PathVariable UUID id) { service.enable(requireAdmin(),id); }
+  @PostMapping("/{id}/enable") @ResponseStatus(HttpStatus.NO_CONTENT) public void enable(@PathVariable UUID id) { service.enable(requireAdmin(),id); }
+  @PostMapping("/{id}/reset-password") public AdminPasswordResponse resetPassword(@PathVariable UUID id) { return new AdminPasswordResponse(service.resetPassword(requireAdmin(),id)); }
+  @PostMapping("/{id}/password") @ResponseStatus(HttpStatus.NO_CONTENT) public void setPassword(@PathVariable UUID id, @Valid @RequestBody AdminSetPasswordRequest request) {
+   if (!request.hasValidPasswordLength()) throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST,"Password must be 8-72 UTF-8 bytes");
+   service.setPassword(requireAdmin(),id,request.password());
+  }
  private UUID requireAdmin() {
   var auth=SecurityContextHolder.getContext().getAuthentication();
   if(auth==null || !(auth.getPrincipal() instanceof UserProfileResponse profile) || profile.role()!=com.jitsimeet.api.auth.UserRole.ADMIN) throw new AccessDeniedException("Administrator role required");

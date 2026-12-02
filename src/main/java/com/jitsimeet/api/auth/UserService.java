@@ -68,8 +68,15 @@ public class UserService {
         return rawPassword != null && passwordHash != null && passwordEncoder.matches(rawPassword, passwordHash);
     }
 
+    @Transactional
+    public void setAdminPassword(UUID userId, String rawPassword) {
+        if (!isValidPassword(rawPassword)) throw new IllegalArgumentException("Password must be 8-72 UTF-8 bytes");
+        var hash = passwordEncoder.encode(rawPassword);
+        if (mapper.updatePassword(userId, hash) != 1) throw new IllegalArgumentException("User not found");
+    }
+
     private static boolean isValidPassword(String password) {
-        if (password == null || password.length() < 12) return false;
+        if (password == null || password.length() < 8) return false;
         return password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= AuthProperties.PASSWORD_MAX_LENGTH;
     }
 

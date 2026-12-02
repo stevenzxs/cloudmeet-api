@@ -32,6 +32,10 @@ public class UserMapper {
         return jdbc.queryForObject("SELECT count(*) FROM user_account WHERE normalized_account = ?", Integer.class, normalizedAccount);
     }
 
+    public int updatePassword(java.util.UUID id, String passwordHash) {
+        return jdbc.update("UPDATE user_account SET password_hash = ? WHERE id = ?", passwordHash, id);
+    }
+
     public void promoteToAdmin(java.util.UUID id) { jdbc.update("UPDATE user_account SET role='ADMIN', status='APPROVED', must_change_password=TRUE WHERE id=?", id); }
 
     private UserAccount map(ResultSet rs, int row) throws SQLException {

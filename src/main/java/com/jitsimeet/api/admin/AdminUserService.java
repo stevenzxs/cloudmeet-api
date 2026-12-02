@@ -36,7 +36,7 @@ public class AdminUserService {
    if(account==null||password==null||englishName==null||chineseName==null) return false;
    account=account.trim(); englishName=englishName.trim(); chineseName=chineseName.trim();
    return !account.isEmpty()&&account.length()<=AuthProperties.ACCOUNT_MAX_LENGTH&&account.matches(AuthProperties.ACCOUNT_PATTERN)
-     &&password.length()>=12&&password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=AuthProperties.PASSWORD_MAX_LENGTH
+      &&password.length()>=8&&password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=AuthProperties.PASSWORD_MAX_LENGTH
      &&!englishName.isEmpty()&&englishName.length()<=AuthProperties.NAME_MAX_LENGTH
      &&!chineseName.isEmpty()&&chineseName.length()<=AuthProperties.NAME_MAX_LENGTH;
   }
@@ -49,10 +49,18 @@ public class AdminUserService {
  @Transactional public void approve(UUID actor,UUID id) { change(actor,id,UserStatus.APPROVED,"USER_APPROVED",true); }
  @Transactional public void reject(UUID actor,UUID id) { change(actor,id,UserStatus.REJECTED,"USER_REJECTED",false); }
  @Transactional public void disable(UUID actor,UUID id) { change(actor,id,UserStatus.DISABLED,"USER_DISABLED",true); }
- @Transactional public void enable(UUID actor,UUID id) {
+  @Transactional public void enable(UUID actor,UUID id) {
   if(userMapper.findById(id).filter(u->u.getStatus()==UserStatus.DISABLED).isEmpty()) throw new IllegalStateException("User cannot be enabled");
    if(adminMapper.enable(id,actor)!=1) throw new IllegalStateException("User status changed concurrently"); audit.record(actor,id,"USER_ENABLED");
- }
+  }
+  @Transactional public String resetPassword(UUID actor, UUID id) {
+   if (userMapper.findById(id).isEmpty()) throw new IllegalArgumentException("User not found");
+   var password=Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes(24));
+   users.setAdminPassword(id,password); audit.record(actor,id,"USER_PASSWORD_RESET"); return password;
+  }
+  @Transactional public void setPassword(UUID actor, UUID id, String password) {
+   users.setAdminPassword(id,password); audit.record(actor,id,"USER_PASSWORD_CHANGED");
+  }
  private void change(UUID actor,UUID id,UserStatus status,String action,boolean revoke) {
   if(userMapper.findById(id).isEmpty()) throw new IllegalArgumentException("User not found");
   if(adminMapper.updateStatus(id,status,actor)!=1) throw new IllegalStateException("User cannot transition to requested status");

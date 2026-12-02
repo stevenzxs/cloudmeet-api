@@ -52,6 +52,17 @@ class UserServiceTest {
     }
 
     @Test
+    void acceptsEightCharacterPasswordAndRejectsSevenCharacters() {
+        service.register(new RegisterRequest("eightchar", "12345678", "Eight", "八位"));
+
+        assertThrows(IllegalArgumentException.class,
+            () -> service.register(new RegisterRequest("sevenchar", "1234567", "Seven", "七位")));
+        var validator = Validation.buildDefaultValidatorFactory().getValidator();
+        assertTrue(validator.validate(new RegisterRequest("sevenchar", "1234567", "Seven", "七位")).stream()
+            .anyMatch(v -> v.getPropertyPath().toString().equals("password")));
+    }
+
+    @Test
     void rejectsMissingNamesAndAccountsWithInvalidCharacters() {
         var validator = Validation.buildDefaultValidatorFactory().getValidator();
         assertFalse(validator.validate(new RegisterRequest("alice", "A-strong-password-123", " ", "中文")).isEmpty());
