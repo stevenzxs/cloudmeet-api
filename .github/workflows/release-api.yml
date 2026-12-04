@@ -1,0 +1,97 @@
+name: Release CloudMeet API
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-api-main
+  cancel-in-progress: false
+
+jobs:
+  allocate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.allocate.outputs.version }}
+      commit_sha: ${{ steps.commit.outputs.commit_sha }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Allocate release version
+        id: allocate
+        env:
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          result="$(node deploy/version-ledger.cjs --ledger=deploy/version-ledger.json --run-id="$RUN_ID" --output="$RUNNER_TEMP/version-result.json")"
+          version="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).version)' "$result")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Commit allocated version
+        id: commit
+        env:
+          VERSION: ${{ steps.allocate.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add deploy/version-ledger.json
+          git commit -m "chore(release): allocate API version $VERSION"
+          echo "commit_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git push origin HEAD:main
+
+  build:
+    needs: allocate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout allocated main
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.allocate.outputs.commit_sha }}
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Build Spring Boot executable JAR
+        run: mvn -B package
+      - name: Package release archive
+        env:
+          VERSION: ${{ needs.allocate.outputs.version }}
+        run: |
+          mapfile -t jars < <(find target -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar' -print | sort)
+          if [ "${#jars[@]}" -ne 1 ]; then
+            echo "Expected exactly one executable Spring Boot JAR, found ${#jars[@]}" >&2
+            printf '%s\n' "${jars[@]}" >&2
+            exit 1
+          fi
+          archive="cloudmeet-api-${VERSION}.tar.gz"
+          tar -czf "$archive" -C target "$(basename "${jars[0]}")"
+          tar -tzf "$archive"
+      - name: Upload release archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloudmeet-api-${{ needs.allocate.outputs.version }}
+          path: cloudmeet-api-${{ needs.allocate.outputs.version }}.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    needs: [allocate, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release archive
+        uses: actions/download-artifact@v4
+        with:
+          name: cloudmeet-api-${{ needs.allocate.outputs.version }}
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.allocate.outputs.version }}
+        run: gh release create "v${VERSION}" "cloudmeet-api-${VERSION}.tar.gz" --title "CloudMeet API ${VERSION}" --notes "Versioned Spring Boot executable JAR archive. Runtime configuration is provided separately at deployment time."
