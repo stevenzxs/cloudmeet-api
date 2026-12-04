@@ -27,3 +27,16 @@ test('release workflow is manual, serialized, main-only and release-only', () =>
   assert.doesNotMatch(workflow, /workflow_dispatch:\s*\n\s+inputs:/);
   assert.doesNotMatch(workflow, /JWT_SECRET|DATABASE_PASSWORD|ADMIN_PASSWORD/);
 });
+
+test('runs packaged-JAR contract test after Spring Boot repackage', () => {
+  const pom = fs.readFileSync('pom.xml', 'utf8');
+  const contractTest = fs.readFileSync(
+    'src/test/java/com/jitsimeet/api/config/StorageBackendContractTest.java',
+    'utf8',
+  );
+  assert.match(pom, /maven-failsafe-plugin/);
+  assert.match(pom, /<goal>integration-test<\/goal>[\s\S]*?<goal>verify<\/goal>/);
+  assert.match(contractTest, /@Tag\("packaged-artifact"\)/);
+  assert.match(pom, /<lifecycle\.test\.excludedGroups>[^<]*packaged-artifact<\/lifecycle\.test\.excludedGroups>/);
+  assert.match(pom, /<groups>packaged-artifact<\/groups>/);
+});

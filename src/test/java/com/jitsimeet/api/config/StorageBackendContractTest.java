@@ -1,6 +1,7 @@
 package com.jitsimeet.api.config;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Tag;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -34,6 +35,7 @@ class StorageBackendContractTest {
     }
 
     @Test
+    @Tag("packaged-artifact")
     void packagedExecutableJarUsesPostgresAndContainsPostgresDriverOnly() throws Exception {
         assertTrue(Files.isRegularFile(EXECUTABLE_JAR),
                 "Build the executable JAR before checking its production storage contract");
