@@ -56,6 +56,20 @@ class AuthControllerTest {
     }
 
     @Test
+    void mobileLogoutDoesNotAcceptCookieAsBearerCredential() throws Exception {
+        var auth = mock(AuthService.class);
+        var cookies = mock(SessionCookieService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new AuthController(auth, mock(UserService.class), cookies, 3600)).build();
+
+        mvc.perform(post("/auth/mobile/logout").cookie(new jakarta.servlet.http.Cookie(
+                SessionCookieService.COOKIE_NAME, "browser-cookie-session")))
+            .andExpect(status().isOk());
+
+        verify(auth).logout(null);
+        verify(cookies, never()).clear(any());
+    }
+
+    @Test
     void controllerCanBeConstructedBySpringWithRegistrationService() {
         try (var context = new AnnotationConfigApplicationContext()) {
             context.addBeanFactoryPostProcessor(new PropertySourcesPlaceholderConfigurer());
