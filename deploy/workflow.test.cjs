@@ -18,6 +18,9 @@ test('release workflow is manual, serialized, main-only and release-only', () =>
   assert.match(workflow, /ref:\s*\$\{\{\s*needs\.allocate\.outputs\.commit_sha\s*\}\}/);
   assert.match(workflow, /actions\/upload-artifact@v4/);
   assert.match(workflow, /actions\/download-artifact@v4/);
+  assert.match(workflow, /name:\s*Checkout release repository/);
+  assert.match(workflow, /ref:\s*\$\{\{\s*needs\.allocate\.outputs\.commit_sha\s*\}\}/);
+  assert.match(workflow, /gh\s+release\s+create[\s\S]*?working-directory:\s*\$\{\{\s*github\.workspace\s*\}\}/);
   assert.match(workflow, /needs:\s*\[allocate, build\]/);
   assert.match(workflow, /gh\s+release\s+create/);
   assert.match(workflow, /gh\s+release\s+create\s+"v\$\{VERSION\}"/);
