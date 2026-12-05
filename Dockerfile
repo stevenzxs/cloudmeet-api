@@ -12,13 +12,10 @@ FROM eclipse-temurin:17-jre
 
 WORKDIR /app
 ENV SERVER_PORT=9000 \
-    API_CONTEXT_PATH=/mapi \
-    JITSI_MEET_DB_URL=jdbc:sqlite:/app/data/jitsi-meet-api.sqlite.db
+    API_CONTEXT_PATH=/mapi
 
-RUN mkdir -p /app/data
 COPY --from=build /workspace/app.jar /app/app.jar
 
 EXPOSE 9000
-VOLUME ["/app/data"]
 
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

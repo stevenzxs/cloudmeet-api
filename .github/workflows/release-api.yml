@@ -5,6 +5,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 concurrency:
   group: release-api-main
@@ -80,8 +81,68 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  publish-image:
+    needs: allocate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build-push.outputs.digest }}
+      image: ${{ steps.image-name.outputs.image }}
+    steps:
+      - name: Checkout allocated release commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.allocate.outputs.commit_sha }}
+      - name: Set image name
+        id: image-name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Docker image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=${{ needs.allocate.outputs.version }}
+            type=raw,value=v${{ needs.allocate.outputs.version }}
+      - name: Build and publish multi-platform image
+        id: build-push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+      - name: Record image reference
+        env:
+          IMAGE: ${{ steps.image-name.outputs.image }}
+          VERSION: ${{ needs.allocate.outputs.version }}
+          DIGEST: ${{ steps.build-push.outputs.digest }}
+        run: |
+          {
+            echo "### Container image"
+            echo "- Image: \`${IMAGE}\`"
+            echo "- Tags: \`${IMAGE}:${VERSION}\` (also \`${IMAGE}:v${VERSION}\`)"
+            echo "- Immutable digest: \`${IMAGE}@${DIGEST}\`"
+            echo "- Compose reference: \`IMAGE_API=${IMAGE}@${DIGEST}\`"
+            echo "- Platforms: \`linux/amd64\`, \`linux/arm64\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   release:
-    needs: [allocate, build]
+    needs: [allocate, build, publish-image]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -98,5 +159,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.allocate.outputs.version }}
-        run: gh release create "v${VERSION}" "cloudmeet-api-${VERSION}.tar.gz" --title "CloudMeet API ${VERSION}" --notes "Versioned Spring Boot executable JAR archive. Runtime configuration is provided separately at deployment time."
+          IMAGE: ${{ needs.publish-image.outputs.image }}
+          IMAGE_DIGEST: ${{ needs.publish-image.outputs.digest }}
+        run: >-
+          gh release create "v${VERSION}" "cloudmeet-api-${VERSION}.tar.gz"
+          --title "CloudMeet API ${VERSION}"
+          --notes "Versioned Spring Boot executable JAR archive. Multi-platform container image (linux/amd64, linux/arm64): ${IMAGE}:${VERSION} (also ${IMAGE}:v${VERSION}); immutable digest-pinned reference for compose IMAGE_API: ${IMAGE}@${IMAGE_DIGEST}. Runtime configuration is provided separately at deployment time."
         working-directory: ${{ github.workspace }}

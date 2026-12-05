@@ -1,0 +1,13 @@
+target
+data
+logs
+.git
+.github
+.idea
+.vscode
+.superpowers
+docs
+skills
+deploy
+scripts
+*.log

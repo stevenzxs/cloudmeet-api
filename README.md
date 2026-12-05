@@ -54,6 +54,16 @@ mvn -B test
 
 PostgreSQL 集成测试使用本机 Docker/Testcontainers 启动隔离的一次性测试容器，不连接 QA 或生产数据库。
 
+## 容器镜像
+
+发布工作流 `.github/workflows/release-api.yml` 在分配版本后，除 `cloudmeet-api-<version>.tar.gz` Release 资产外，还会从同一分配提交构建并发布多平台（`linux/amd64`、`linux/arm64`）GHCR 镜像：
+
+- 镜像：`ghcr.io/stevenzxs/cloudmeet-api:<version>`（同时标记 `:v<version>`）。
+- 每个 GitHub Release 的说明和 Actions 运行摘要中都会给出不可变 digest 引用 `ghcr.io/stevenzxs/cloudmeet-api@sha256:<digest>`。
+- Compose 部署时将该 digest 引用填入部署环境文件的 `IMAGE_API`（部署侧 `compose.yaml` 中为 `image: ${IMAGE_API:?required}`），不要使用浮动标签。
+
+镜像本身不内置任何运行时配置。数据库连接、JWT 密钥、管理员初始化凭据等全部在容器启动时以环境变量注入（见上文“配置”），不得打进镜像或提交到仓库。使用 systemd 的部署仍可使用 Release 中的 JAR 压缩包，两种产物来自同一次发布。
+
 ## 接口
 
 - `GET /mapi/open/desktop/meetings`：查询桌面端会议列表
