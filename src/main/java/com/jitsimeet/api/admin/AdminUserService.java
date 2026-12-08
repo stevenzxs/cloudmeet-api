@@ -67,7 +67,7 @@ public class AdminUserService {
      adminMapper.lockBootstrap();
      if (adminMapper.countOtherAdmins(id) <= 0) throw new com.jitsimeet.api.exception.ApiException(com.jitsimeet.api.exception.ApiErrorCode.USER_LAST_ADMIN);
     }
-    audit.record(actor, id, "USER_DELETED");
+    audit.record(actor, id, "USER_DELETED", "{\"account\":\"" + target.getAccount() + "\",\"userId\":\"" + id + "\"}");
     jdbc.update("DELETE FROM user_session WHERE user_id=?", id);
     if (adminMapper.deleteById(id) != 1) throw new IllegalStateException("User deleted concurrently");
    }

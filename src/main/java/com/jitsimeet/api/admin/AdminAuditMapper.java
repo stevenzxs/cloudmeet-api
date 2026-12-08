@@ -8,4 +8,5 @@ public class AdminAuditMapper {
  private final JdbcTemplate jdbc;
  public AdminAuditMapper(DataSource source) { jdbc=new JdbcTemplate(source); }
  public void record(UUID actor, UUID target, String action) { jdbc.update("INSERT INTO admin_audit(id,actor_user_id,target_user_id,action,details) VALUES (?,?,?,?,'{}'::jsonb)",UUID.randomUUID(),actor,target,action); }
+  public void record(UUID actor, UUID target, String action, String detailsJson) { jdbc.update("INSERT INTO admin_audit(id,actor_user_id,target_user_id,action,details) VALUES (?,?,?,?,?::jsonb)",UUID.randomUUID(),actor,target,action,detailsJson); }
 }

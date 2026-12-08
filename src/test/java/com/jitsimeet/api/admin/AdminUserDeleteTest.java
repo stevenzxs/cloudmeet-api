@@ -25,14 +25,14 @@ class AdminUserDeleteTest {
         var audit = Mockito.mock(AdminAuditMapper.class); var jdbc = Mockito.mock(JdbcTemplate.class);
         var service = newService(users, userMapper, adminMapper, sessions, audit, jdbc);
         var actor = UUID.randomUUID(); var target = UUID.randomUUID();
-        var user = new UserAccount(); user.setId(target); user.setRole(UserRole.USER);
+        var user = new UserAccount(); user.setId(target); user.setRole(UserRole.USER); user.setAccount("plain.user");
         Mockito.when(userMapper.findById(target)).thenReturn(Optional.of(user));
         Mockito.when(adminMapper.deleteById(target)).thenReturn(1);
 
         service.delete(actor, target);
 
         var order = Mockito.inOrder(jdbc, adminMapper, audit);
-        order.verify(audit).record(actor, target, "USER_DELETED");
+        order.verify(audit).record(Mockito.eq(actor), Mockito.eq(target), Mockito.eq("USER_DELETED"), Mockito.contains("plain.user"));
         order.verify(jdbc).update("DELETE FROM user_session WHERE user_id=?", target);
         order.verify(adminMapper).deleteById(target);
     }
