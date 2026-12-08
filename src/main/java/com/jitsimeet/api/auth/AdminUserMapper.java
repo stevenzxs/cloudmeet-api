@@ -39,6 +39,8 @@ public class AdminUserMapper {
         return jdbc.queryForObject("SELECT count(*) FROM user_account WHERE (?::varchar IS NULL OR status=?) AND (?::varchar IS NULL OR account ILIKE '%' || ? || '%' OR english_name ILIKE '%' || ? || '%' OR chinese_name ILIKE '%' || ? || '%')", Long.class, status,status,query,query,query,query);
     }
     public boolean hasAdmin() { return jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM user_account WHERE role='ADMIN')", Boolean.class); }
+    public int deleteById(UUID id) { return jdbc.update("DELETE FROM user_account WHERE id=?", id); }
+    public int countOtherAdmins(UUID id) { return jdbc.queryForObject("SELECT count(*) FROM user_account WHERE role='ADMIN' AND id<>?", Integer.class, id); }
     public boolean markBootstrap(UUID id) { return jdbc.update("INSERT INTO admin_bootstrap_metadata(id, admin_user_id) VALUES (1, ?) ON CONFLICT (id) DO NOTHING", id) == 1; }
     public void lockBootstrap() { jdbc.execute("SELECT pg_advisory_xact_lock(736281904)"); }
 }

@@ -24,7 +24,8 @@ public class AdminUserController {
    if (!request.hasValidPasswordLength()) throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST,"Password must be 8-72 UTF-8 bytes");
    service.setPassword(requireAdmin(),id,request.password());
   }
- private UUID requireAdmin() {
+ @DeleteMapping("/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) public void delete(@PathVariable UUID id) { service.delete(requireAdmin(),id); }
+  private UUID requireAdmin() {
   var auth=SecurityContextHolder.getContext().getAuthentication();
   if(auth==null || !(auth.getPrincipal() instanceof UserProfileResponse profile) || profile.role()!=com.jitsimeet.api.auth.UserRole.ADMIN) throw new AccessDeniedException("Administrator role required");
   return profile.id();

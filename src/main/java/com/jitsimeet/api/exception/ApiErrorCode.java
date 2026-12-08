@@ -10,6 +10,8 @@ public enum ApiErrorCode {
     MEETING_CLOSED(40901, "会议已结束或已取消"),
     MEETING_EXPIRED(40902, "会议已过期"),
     MEETING_DUPLICATED(40903, "会议号已存在，请重试"),
+    USER_DELETE_SELF(40904, "不能删除当前登录的管理员账号"),
+    USER_LAST_ADMIN(40905, "不能删除最后一个管理员账号"),
     MEETING_PASSWORD_REQUIRED(40302, "请输入会议密码"),
     MEETING_PASSWORD_INVALID(40303, "会议密码不正确"),
     HOST_KEY_INVALID(40304, "主持人密钥不正确"),

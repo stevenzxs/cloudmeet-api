@@ -60,7 +60,18 @@ public class AdminUserService {
   @Transactional public void setPassword(UUID actor, UUID id, String password) {
    users.setAdminPassword(id,password); audit.record(actor,id,"USER_PASSWORD_CHANGED");
   }
- private void change(UUID actor,UUID id,UserStatus status,String action,boolean revoke) {
+ @Transactional public void delete(UUID actor, UUID id) {
+    if (actor.equals(id)) throw new com.jitsimeet.api.exception.ApiException(com.jitsimeet.api.exception.ApiErrorCode.USER_DELETE_SELF);
+    var target = userMapper.findById(id).orElseThrow(() -> new IllegalArgumentException("User not found"));
+    if (target.getRole() == UserRole.ADMIN) {
+     adminMapper.lockBootstrap();
+     if (adminMapper.countOtherAdmins(id) <= 0) throw new com.jitsimeet.api.exception.ApiException(com.jitsimeet.api.exception.ApiErrorCode.USER_LAST_ADMIN);
+    }
+    jdbc.update("DELETE FROM user_session WHERE user_id=?", id);
+    if (adminMapper.deleteById(id) != 1) throw new IllegalStateException("User deleted concurrently");
+    audit.record(actor, id, "USER_DELETED");
+   }
+  private void change(UUID actor,UUID id,UserStatus status,String action,boolean revoke) {
   if(userMapper.findById(id).isEmpty()) throw new IllegalArgumentException("User not found");
   if(adminMapper.updateStatus(id,status,actor)!=1) throw new IllegalStateException("User cannot transition to requested status");
   if(revoke) sessions.revokeAllForUser(id); audit.record(actor,id,action);
