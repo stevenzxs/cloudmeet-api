@@ -32,7 +32,7 @@ class PostgresSchemaIntegrationTest {
             .stream().collect(Collectors.toSet());
         assertTrue(tables.containsAll(Set.of("meeting", "meeting_creator_recovery", "host_transfer_operation",
             "meeting_host_authority", "creator_host_reclaim", "host_transfer_recovery_audit", "meeting_banner",
-            "user_account", "user_session", "admin_audit", "lifecycle_event", "lifecycle_instance")), "all baseline tables must be migrated");
+            "user_account", "user_session", "admin_audit", "service_status", "lifecycle_event", "lifecycle_instance")), "all baseline tables must be migrated");
 
         Set<String> meetingColumns = jdbc.queryForList(
             "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'meeting'",
@@ -54,7 +54,7 @@ class PostgresSchemaIntegrationTest {
         assertTrue(indexes.contains("idx_meeting_visible_time"));
         Set<String> flywayVersions = jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success = TRUE", String.class)
             .stream().collect(Collectors.toSet());
-        assertEquals(Set.of("1", "2", "3", "4"), flywayVersions, "migration versions must be unique and include lifecycle storage");
+        assertEquals(Set.of("1", "2", "3", "4", "5"), flywayVersions, "migration versions must be unique and include admin console storage");
         assertTrue(jdbc.queryForObject("SELECT count(*) FROM information_schema.check_constraints WHERE constraint_name = 'meeting_host_authority_state_check'", Integer.class) > 0);
 
         Instant instant = Instant.parse("2026-11-29T12:34:56.123456Z");
@@ -121,5 +121,32 @@ class PostgresSchemaIntegrationTest {
     private static void insertUser(JdbcTemplate jdbc,UUID id,String account,String role,String status) {
         jdbc.update("INSERT INTO user_account(id,account,normalized_account,password_hash,english_name,chinese_name,status,role) VALUES (?,?,?,?,?,?,?,?)",
             id,account,account,"$2a$12$test","Test","测试",status,role);
+    }
+
+    @Test
+    void deletingUserNullsAuditReferencesInsteadOfViolatingForeignKeys() {
+        var dataSource = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        Flyway.configure().dataSource(dataSource).load().migrate();
+        var jdbc = new JdbcTemplate(dataSource);
+        jdbc.execute("TRUNCATE admin_audit, user_session, admin_bootstrap_metadata, user_account CASCADE");
+        var adminId = UUID.randomUUID(); var targetId = UUID.randomUUID();
+        insertUser(jdbc, adminId, "admin", "ADMIN", "APPROVED");
+        insertUser(jdbc, targetId, "target", "USER", "APPROVED");
+        jdbc.update("INSERT INTO admin_audit(id, actor_user_id, target_user_id, action) VALUES (?, ?, ?, ?)",
+            UUID.randomUUID(), targetId, adminId, "USER_CREATED");
+        jdbc.update("INSERT INTO admin_audit(id, actor_user_id, target_user_id, action) VALUES (?, ?, ?, ?)",
+            UUID.randomUUID(), adminId, targetId, "USER_DISABLED");
+        jdbc.update("INSERT INTO user_session(id, user_id, session_id_hash, expires_at) VALUES (?, ?, ?, now() + interval '1 hour')",
+            UUID.randomUUID(), targetId, "hash-" + targetId);
+
+        jdbc.update("DELETE FROM user_session WHERE user_id = ?", targetId);
+        jdbc.update("DELETE FROM user_account WHERE id = ?", targetId);
+
+        var rows = jdbc.queryForList("SELECT actor_user_id, target_user_id, action FROM admin_audit ORDER BY created_at");
+        assertEquals(2, rows.size(), "audit rows must be preserved on user deletion");
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM admin_audit WHERE actor_user_id IS NULL OR target_user_id IS NULL", Integer.class),
+            "both audit rows must have nulled references to the deleted user");
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM admin_audit WHERE actor_user_id = ?", Integer.class, adminId),
+            "unrelated admin reference stays intact");
     }
 }
