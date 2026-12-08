@@ -16,11 +16,23 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminSystemController {
 
     private final SystemMetricsService metrics;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
-    public AdminSystemController(SystemMetricsService metrics) { this.metrics = metrics; }
+    public AdminSystemController(SystemMetricsService metrics, org.springframework.jdbc.core.JdbcTemplate jdbc) { this.metrics = metrics; this.jdbc = jdbc; }
 
     @GetMapping("/metrics")
     public AdminSystemMetricsResponse metrics() { requireAdmin(); return metrics.sample(); }
+
+    @GetMapping("/services")
+    public com.jitsimeet.api.admin.dto.AdminServicesResponse services() {
+        requireAdmin();
+        var rows = jdbc.query("SELECT name, status, last_check_at, restart_count FROM service_status ORDER BY name",
+            (rs, n) -> new com.jitsimeet.api.admin.dto.AdminServicesResponse.Entry(
+                rs.getString("name"), rs.getString("status"),
+                rs.getTimestamp("last_check_at") == null ? null : rs.getTimestamp("last_check_at").toInstant(),
+                rs.getLong("restart_count")));
+        return new com.jitsimeet.api.admin.dto.AdminServicesResponse(rows);
+    }
 
     static void requireAdmin() {
         var auth = SecurityContextHolder.getContext().getAuthentication();

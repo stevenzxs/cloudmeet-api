@@ -30,6 +30,20 @@ app:
     password: ${INITIAL_ADMIN_PASSWORD:}
     english-name: ${INITIAL_ADMIN_ENGLISH_NAME:Administrator}
     chinese-name: ${INITIAL_ADMIN_CHINESE_NAME:管理员}
+  monitoring:
+    interval-seconds: ${MONITORING_INTERVAL_SECONDS:30}
+    timeout-ms: ${MONITORING_TIMEOUT_MS:3000}
+    services:
+      - name: cloudmeet-web
+        url: ${MONITOR_WEB_URL:http://cloudmeet-web/}
+      - name: cloudmeet-prosody
+        url: ${MONITOR_PROSODY_URL:http://cloudmeet-prosody:5280/}
+      - name: cloudmeet-jicofo
+        url: ${MONITOR_JICOFO_URL:http://cloudmeet-jicofo:8888/about/health}
+      - name: cloudmeet-jvb
+        url: ${MONITOR_JVB_URL:http://cloudmeet-jvb:8080/about/health}
+      - name: cloudmeet-app-web
+        url: ${MONITOR_APP_WEB_URL:http://cloudmeet-app-web/}
 
 mybatis-plus:
   configuration:
