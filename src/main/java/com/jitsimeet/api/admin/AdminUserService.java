@@ -5,7 +5,6 @@ import com.jitsimeet.api.auth.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.security.SecureRandom;
-import java.util.Base64;
 import java.util.UUID;
 
 @Service
@@ -41,7 +40,7 @@ public class AdminUserService {
      &&!chineseName.isEmpty()&&chineseName.length()<=AuthProperties.NAME_MAX_LENGTH;
   }
  @Transactional public AdminUserResponse create(UUID actor,AdminCreateUserRequest request) {
-  var password=Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes(24));
+  var password=generateInitialPassword();
   var user=users.createAdminUser(request.account(),request.englishName(),request.chineseName(),password);
   audit.record(actor,user.getId(),"USER_CREATED"); var response=AdminUserResponse.from(user);
   return new AdminUserResponse(response.id(),response.account(),response.englishName(),response.chineseName(),response.status(),response.role(),response.createdAt(),true,password);
@@ -55,7 +54,7 @@ public class AdminUserService {
   }
   @Transactional public String resetPassword(UUID actor, UUID id) {
    if (userMapper.findById(id).isEmpty()) throw new IllegalArgumentException("User not found");
-   var password=Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes(24));
+   var password=generateInitialPassword();
    users.setAdminPassword(id,password); audit.record(actor,id,"USER_PASSWORD_RESET"); return password;
   }
   @Transactional public void setPassword(UUID actor, UUID id, String password) {
@@ -66,5 +65,6 @@ public class AdminUserService {
   if(adminMapper.updateStatus(id,status,actor)!=1) throw new IllegalStateException("User cannot transition to requested status");
   if(revoke) sessions.revokeAllForUser(id); audit.record(actor,id,action);
  }
- private static byte[] randomBytes(int size) { byte[] b=new byte[size]; RANDOM.nextBytes(b); return b; }
+ private static final String INITIAL_PASSWORD_CHARS="23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz";
+  static String generateInitialPassword() { StringBuilder sb=new StringBuilder(8); for(int i=0;i<8;i++) sb.append(INITIAL_PASSWORD_CHARS.charAt(RANDOM.nextInt(INITIAL_PASSWORD_CHARS.length()))); return sb.toString(); }
 }
