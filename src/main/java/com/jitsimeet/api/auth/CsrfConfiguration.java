@@ -28,6 +28,7 @@ public class CsrfConfiguration {
             .csrfTokenRequestHandler(handler)
                 .ignoringRequestMatchers(hostRoleCheckCsrfExemption(), mobileBearerCsrfExemption()))
             .authorizeHttpRequests(a -> a.requestMatchers("/admin/**").hasRole("ADMIN")
+                .requestMatchers("/actuator/**").hasRole("ADMIN")
                 .requestMatchers("/open/desktop/meetings", "/open/desktop/meetings/**").authenticated()
                 .anyRequest().permitAll())
             .httpBasic(b -> b.disable()).formLogin(f -> f.disable())

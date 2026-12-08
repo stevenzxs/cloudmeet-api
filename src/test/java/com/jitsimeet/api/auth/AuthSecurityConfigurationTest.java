@@ -115,6 +115,13 @@ class AuthSecurityConfigurationTest {
     }
 
     @Test
+    void actuatorEndpointsAreRestrictedToAdmins() throws Exception {
+        var source = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/java/com/jitsimeet/api/auth/CsrfConfiguration.java"));
+        assertTrue(source.contains("requestMatchers(\"/actuator/**\").hasRole(\"ADMIN\")"),
+            "actuator endpoints must require the ADMIN role");
+    }
+
+    @Test
     void csrfRepositoryRejectsUnsafeCookieRequestWithoutMatchingHeader() {
         CsrfTokenRepository repo = new CsrfConfiguration().csrfTokenRepository();
         var request = new MockHttpServletRequest(); var response = new MockHttpServletResponse();

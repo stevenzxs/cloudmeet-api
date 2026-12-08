@@ -51,6 +51,15 @@ mybatis-plus:
   global-config:
     banner: false
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
 jitsi-token:
   role-check-secret: ${JITSI_ROLE_CHECK_SECRET:}
   app-id: ${JITSI_TOKEN_APP_ID:zhsz}
