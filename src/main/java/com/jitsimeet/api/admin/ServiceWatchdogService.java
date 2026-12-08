@@ -32,8 +32,8 @@ public class ServiceWatchdogService {
         }
     }
 
-    @Scheduled(initialDelayString = "#{@serviceWatchdogProperties.intervalSeconds * 1000}",
-        fixedDelayString = "#{@serviceWatchdogProperties.intervalSeconds * 1000}")
+    @Scheduled(initialDelayString = "${app.monitoring.initial-delay-ms:5000}",
+        fixedDelayString = "${app.monitoring.interval-seconds:30}000")
     public void probeAll() {
         for (var target : properties.getServices()) {
             probe(target);

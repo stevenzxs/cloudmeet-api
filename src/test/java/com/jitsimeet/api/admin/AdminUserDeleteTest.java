@@ -31,9 +31,10 @@ class AdminUserDeleteTest {
 
         service.delete(actor, target);
 
-        Mockito.verify(jdbc).update("DELETE FROM user_session WHERE user_id=?", target);
-        Mockito.verify(adminMapper).deleteById(target);
-        Mockito.verify(audit).record(actor, target, "USER_DELETED");
+        var order = Mockito.inOrder(jdbc, adminMapper, audit);
+        order.verify(audit).record(actor, target, "USER_DELETED");
+        order.verify(jdbc).update("DELETE FROM user_session WHERE user_id=?", target);
+        order.verify(adminMapper).deleteById(target);
     }
 
     @Test
