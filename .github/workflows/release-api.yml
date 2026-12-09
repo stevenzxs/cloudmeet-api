@@ -59,7 +59,7 @@ jobs:
           java-version: '17'
           cache: maven
       - name: Build Spring Boot executable JAR
-        run: mvn -B package
+        run: mvn -s .mvn/settings.xml -B package
       - name: Package release archive
         env:
           VERSION: ${{ needs.allocate.outputs.version }}
