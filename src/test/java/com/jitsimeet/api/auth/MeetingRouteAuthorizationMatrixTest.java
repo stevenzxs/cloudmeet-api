@@ -7,6 +7,11 @@ import com.jitsimeet.api.dto.*;
 import com.jitsimeet.api.exception.ApiExceptionHandler;
 import com.jitsimeet.api.service.BannerLogoService;
 import com.jitsimeet.api.service.MeetingService;
+import com.jitsimeet.api.transcript.MeetingMinutesController;
+import com.jitsimeet.api.transcript.MeetingMinutesService;
+import com.jitsimeet.api.transcript.MinutesSummaryRequest;
+import com.jitsimeet.api.transcript.TranscriptReadController;
+import com.jitsimeet.api.transcript.TranscriptReadService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -31,11 +36,13 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(controllers = {MeetingController.class, BannerLogoController.class},
+@WebMvcTest(controllers = {MeetingController.class, BannerLogoController.class,
+        TranscriptReadController.class, MeetingMinutesController.class},
         excludeAutoConfiguration = {org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration.class})
 @ContextConfiguration(classes = MeetingRouteAuthorizationMatrixTest.MvcTestConfiguration.class)
 @Import({CsrfConfiguration.class, MeetingRouteAuthorizationMatrixTest.MvcTestConfiguration.class,
-        ApiExceptionHandler.class, MeetingController.class, BannerLogoController.class})
+        ApiExceptionHandler.class, MeetingController.class, BannerLogoController.class,
+        TranscriptReadController.class, MeetingMinutesController.class})
 @AutoConfigureMockMvc
 class MeetingRouteAuthorizationMatrixTest {
     private static final String SESSION_COOKIE = "CM_SESSION";
@@ -45,6 +52,8 @@ class MeetingRouteAuthorizationMatrixTest {
     @org.springframework.boot.test.mock.mockito.MockBean private AuthService authService;
     @org.springframework.boot.test.mock.mockito.MockBean private MeetingService meetingService;
     @org.springframework.boot.test.mock.mockito.MockBean private BannerLogoService logoService;
+    @org.springframework.boot.test.mock.mockito.MockBean private TranscriptReadService transcriptReadService;
+    @org.springframework.boot.test.mock.mockito.MockBean private MeetingMinutesService meetingMinutesService;
 
     @Test
     void serverToServerHostRoleEndpointDoesNotRequireCsrfButOtherInternalPostsDo() throws Exception {
@@ -70,7 +79,7 @@ class MeetingRouteAuthorizationMatrixTest {
                 assertResult(endpoint, session, 200, 40301);
             }
         }
-        verifyNoInteractions(meetingService, logoService);
+        verifyNoInteractions(meetingService, logoService, transcriptReadService, meetingMinutesService);
     }
 
     @Test
@@ -94,13 +103,19 @@ class MeetingRouteAuthorizationMatrixTest {
         when(meetingService.isBannerWritable("123456789", "valid-host-key")).thenReturn(true);
         doNothing().when(logoService).put(anyString(), anyString(), anyString(), any(), any(), any());
         doNothing().when(logoService).delete(anyString(), anyString(), anyString(), any());
+        when(transcriptReadService.read(anyString(), any(), any(), anyInt())).thenReturn(List.of());
+        when(meetingMinutesService.read(anyString(), any())).thenReturn(
+                new MeetingMinutesService.MinutesState("summary", 1, "IDLE", Instant.now(), null, Instant.now()));
+        when(meetingMinutesService.setSummaryEnabled(anyString(), any(), anyBoolean())).thenReturn(
+                new MeetingMinutesService.MinutesState("summary", 1, "IDLE", Instant.now(), null, Instant.now()));
+        doNothing().when(meetingMinutesService).recordParticipantDisclosure(anyString(), any());
 
         for (UserRole role : List.of(UserRole.USER, UserRole.ADMIN)) {
             profiles.clear();
             String session = UUID.randomUUID().toString();
             profiles.put(session, profile(accountId, UserStatus.APPROVED, role));
             for (Endpoint endpoint : endpoints()) {
-                clearInvocations(meetingService, logoService);
+                clearInvocations(meetingService, logoService, transcriptReadService, meetingMinutesService);
                 var result = mvc.perform(endpoint.approvedRequest().cookie(cookie(session))).andReturn();
                 assertEquals(endpoint.successStatus, result.getResponse().getStatus(),
                         role + " " + endpoint.method + " " + endpoint.path + " expected success, body=" + result.getResponse().getContentAsString());
@@ -109,7 +124,7 @@ class MeetingRouteAuthorizationMatrixTest {
             }
         }
 
-        clearInvocations(meetingService, logoService);
+        clearInvocations(meetingService, logoService, transcriptReadService, meetingMinutesService);
         String session = "creator-spoof-session";
         profiles.put(session, profile(accountId, UserStatus.APPROVED, UserRole.USER));
         mvc.perform(get("/open/desktop/meetings").queryParam("creatorId", "spoofed-creator").cookie(cookie(session))).andExpect(status().isOk());
@@ -128,7 +143,49 @@ class MeetingRouteAuthorizationMatrixTest {
             var result = mvc.perform(endpoint.approvedRequest().cookie(cookie("unknown-session"))).andReturn();
             assertEquals(403, result.getResponse().getStatus(), "unknown principal " + endpoint.method + " " + endpoint.path);
         }
-        verifyNoInteractions(meetingService, logoService);
+        verifyNoInteractions(meetingService, logoService, transcriptReadService, meetingMinutesService);
+    }
+
+    @Test
+    void nonApprovedPrincipalCannotReadTranscriptsOrMinutes() throws Exception {
+        profiles.clear();
+        String session = "pending-transcript-user";
+        profiles.put(session, profile(UUID.randomUUID(), UserStatus.PENDING, UserRole.USER));
+        when(authService.current(anyString())).thenAnswer(call -> Optional.ofNullable(profiles.get(call.getArgument(0))));
+
+        for (var endpoint : endpoints().stream().filter(endpoint -> endpoint.action.startsWith("minutes")
+                || endpoint.action.equals("transcripts")).toList()) {
+            var response = mvc.perform(endpoint.approvedRequest().cookie(cookie(session))).andReturn().getResponse();
+            assertEquals(200, response.getStatus(), endpoint.method + " " + endpoint.path);
+            assertEquals(40301, apiCode(response.getContentAsString()));
+        }
+        verifyNoInteractions(transcriptReadService, meetingMinutesService);
+    }
+
+    @Test
+    void minutesReadsAreNotCacheableAndMutationRoutesRequireCsrf() throws Exception {
+        profiles.clear();
+        String session = "approved-minutes-user";
+        profiles.put(session, profile(UUID.randomUUID(), UserStatus.APPROVED, UserRole.USER));
+        when(authService.current(anyString())).thenAnswer(call -> Optional.ofNullable(profiles.get(call.getArgument(0))));
+        when(meetingMinutesService.read("123456789", "valid-host-key")).thenReturn(
+                new MeetingMinutesService.MinutesState("summary", 1, "IDLE", Instant.now(), null, Instant.now()));
+
+        var response = mvc.perform(get("/open/desktop/meetings/123456789/minutes")
+                        .header("X-Host-Key", "valid-host-key").cookie(cookie(session)))
+                .andReturn().getResponse();
+        assertEquals(200, response.getStatus());
+        assertTrue(response.getHeader("Cache-Control").contains("no-store"));
+
+        mvc.perform(post("/open/desktop/meetings/123456789/minutes/summary")
+                        .header("X-Host-Key", "valid-host-key").contentType("application/json")
+                        .content("{\"enabled\":true}").cookie(cookie(session)))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/open/desktop/meetings/123456789/minutes/disclosure")
+                        .header("X-Host-Key", "valid-host-key").cookie(cookie(session)))
+                .andExpect(status().isForbidden());
+        verify(meetingMinutesService, never()).setSummaryEnabled(anyString(), any(), anyBoolean());
+        verify(meetingMinutesService, never()).recordParticipantDisclosure(anyString(), any());
     }
 
     @Test
@@ -171,7 +228,11 @@ class MeetingRouteAuthorizationMatrixTest {
                 ep("POST", "/open/desktop/meetings/{roomName}/banner", csrf(post("/open/desktop/meetings/123456789/banner")).contentType("application/json").content("{\"hostKey\":\"test-key\",\"visible\":true,\"updatedAt\":1,\"fontSize\":20}"), 200, "saveBanner"),
                 ep("GET", "/open/desktop/meetings/{roomName}/banner/logo-auth", get("/open/desktop/meetings/123456789/banner/logo-auth").header("X-Host-Key", "valid-host-key"), 200, "logoAuth"),
                 ep("PUT", "/open/desktop/meetings/{roomName}/banner/logos/{scope}/{fileName}", csrf(put("/open/desktop/meetings/123456789/banner/logos/library/logo.png")).header("X-Host-Key", "valid-host-key").contentType("image/png").content(new byte[]{1}), 204, "logoPut"),
-                ep("DELETE", "/open/desktop/meetings/{roomName}/banner/logos/{scope}/{fileName}", csrf(delete("/open/desktop/meetings/123456789/banner/logos/library/logo.png")).header("X-Host-Key", "valid-host-key"), 204, "logoDelete"));
+                ep("DELETE", "/open/desktop/meetings/{roomName}/banner/logos/{scope}/{fileName}", csrf(delete("/open/desktop/meetings/123456789/banner/logos/library/logo.png")).header("X-Host-Key", "valid-host-key"), 204, "logoDelete"),
+                ep("GET", "/open/desktop/meetings/{roomName}/transcripts", get("/open/desktop/meetings/123456789/transcripts").header("X-Host-Key", "valid-host-key"), 200, "transcripts"),
+                ep("GET", "/open/desktop/meetings/{roomName}/minutes", get("/open/desktop/meetings/123456789/minutes").header("X-Host-Key", "valid-host-key"), 200, "minutesRead"),
+                ep("POST", "/open/desktop/meetings/{roomName}/minutes/summary", csrf(post("/open/desktop/meetings/123456789/minutes/summary")).header("X-Host-Key", "valid-host-key").contentType("application/json").content("{\"enabled\":true}"), 200, "minutesToggle"),
+                ep("POST", "/open/desktop/meetings/{roomName}/minutes/disclosure", csrf(post("/open/desktop/meetings/123456789/minutes/disclosure")).header("X-Host-Key", "valid-host-key"), 204, "minutesDisclosure"));
     }
 
     private Endpoint ep(String method, String path, MockHttpServletRequestBuilder request, int successStatus, String action) {
@@ -195,6 +256,10 @@ class MeetingRouteAuthorizationMatrixTest {
             case "logoAuth" -> verify(meetings).isBannerWritable("123456789", "valid-host-key");
             case "logoPut" -> verify(logos).put(eq("123456789"), eq("library"), eq("logo.png"), eq("valid-host-key"), any(), eq("image/png;charset=UTF-8"));
             case "logoDelete" -> verify(logos).delete("123456789", "library", "logo.png", "valid-host-key");
+            case "transcripts" -> verify(transcriptReadService).read("123456789", "valid-host-key", null, 200);
+            case "minutesRead" -> verify(meetingMinutesService).read("123456789", "valid-host-key");
+            case "minutesToggle" -> verify(meetingMinutesService).setSummaryEnabled("123456789", "valid-host-key", true);
+            case "minutesDisclosure" -> verify(meetingMinutesService).recordParticipantDisclosure("123456789", "valid-host-key");
             default -> fail("Missing downstream verification for " + action);
         }
     }

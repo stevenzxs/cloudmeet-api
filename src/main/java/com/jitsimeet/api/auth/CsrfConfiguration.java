@@ -26,7 +26,7 @@ public class CsrfConfiguration {
         var handler=new CsrfTokenRequestAttributeHandler(); handler.setCsrfRequestAttributeName(null);
         http.csrf(c -> c.csrfTokenRepository(csrfTokenRepository)
             .csrfTokenRequestHandler(handler)
-                .ignoringRequestMatchers(hostRoleCheckCsrfExemption(), mobileBearerCsrfExemption()))
+                .ignoringRequestMatchers(hostRoleCheckCsrfExemption(), mobileBearerCsrfExemption(), transcriptIngestCsrfExemption()))
             .authorizeHttpRequests(a -> a.requestMatchers("/admin/**").hasRole("ADMIN")
                 .requestMatchers("/actuator/**").hasRole("ADMIN")
                 .requestMatchers("/open/desktop/meetings", "/open/desktop/meetings/**").authenticated()
@@ -47,6 +47,13 @@ public class CsrfConfiguration {
             String contextPath = request.getContextPath();
             String path = request.getRequestURI().substring(contextPath == null ? 0 : contextPath.length());
             return path.startsWith("/auth/mobile/");
+        };
+    }
+    static RequestMatcher transcriptIngestCsrfExemption() {
+        return request -> {
+            String contextPath = request.getContextPath();
+            String path = request.getRequestURI().substring(contextPath == null ? 0 : contextPath.length());
+            return path.equals("/internal/transcripts/v1");
         };
     }
     @Bean

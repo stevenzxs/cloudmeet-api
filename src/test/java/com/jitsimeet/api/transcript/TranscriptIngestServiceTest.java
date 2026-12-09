@@ -1,0 +1,83 @@
+package com.jitsimeet.api.transcript;
+
+import com.jitsimeet.api.domain.Meeting;
+import com.jitsimeet.api.mapper.MeetingMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
+import org.springframework.core.env.StandardEnvironment;
+
+import java.time.Instant;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+class TranscriptIngestServiceTest {
+    private final MeetingMapper meetings = mock(MeetingMapper.class);
+    private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    private final TranscriptIngestService service = new TranscriptIngestService(meetings, jdbc, "service-secret");
+
+    @Test
+    void transcriptServiceTokenIsBoundAtTheConfiguredPropertyPath() throws Exception {
+        var sources = new YamlPropertySourceLoader().load("application", new ClassPathResource("application.yml"));
+        var environment = new StandardEnvironment();
+        sources.forEach(environment.getPropertySources()::addLast);
+        var binder = new Binder(ConfigurationPropertySources.get(environment));
+        assertEquals("${TRANSCRIPT_INGEST_SERVICE_TOKEN:}", binder.bind("app.transcript.service-token", String.class).get());
+        assertTrue(binder.bind("app.monitoring.services[0].name", String.class).isBound());
+        assertFalse(binder.bind("app.transcript.services[0].name", String.class).isBound());
+    }
+
+    @Test
+    void rejectsMissingOrIncorrectServiceTokenWithoutLookingUpMeeting() {
+        assertThrows(TranscriptIngestException.class, () -> service.ingest(null, request()));
+        assertThrows(TranscriptIngestException.class, () -> service.ingest("wrong", request()));
+        verifyNoInteractions(meetings, jdbc);
+    }
+
+    @Test
+    void rejectsUnknownClosedOrExpiredMeeting() {
+        when(meetings.findByRoomName("123456789")).thenReturn(Optional.empty());
+        assertThrows(TranscriptIngestException.class, () -> service.ingest("service-secret", request()));
+
+        when(meetings.findByRoomName("123456789")).thenReturn(Optional.of(meeting(Meeting.STATUS_ENDED)));
+        assertThrows(TranscriptIngestException.class, () -> service.ingest("service-secret", request()));
+        verifyNoInteractions(jdbc);
+    }
+
+    @Test
+    void insertsFinalTranscriptIdempotentlyWithoutReturningText() {
+        when(meetings.findByRoomName("123456789")).thenReturn(Optional.of(meeting(Meeting.STATUS_RUNNING)));
+        when(jdbc.update(anyString(), any(), any(), any(), any(), any(), any(), any())).thenReturn(1);
+
+        var result = service.ingest("service-secret", request());
+
+        assertTrue(result.accepted());
+        verify(jdbc).update(contains("ON CONFLICT"), anyString(), eq("room-session-id"),
+                eq("upstream-message-id"), eq(Instant.parse("2026-12-09T10:00:00Z")),
+                eq("123456789"), eq("hello"), eq("speaker-1"), any(Instant.class));
+    }
+
+    @Test
+    void rejectsOversizedTranscriptBeforePersistence() {
+        var oversized = new TranscriptIngestRequest("123456789", "room-session-id", "segment-id",
+                Instant.parse("2026-12-09T10:00:00Z"), "x".repeat(20_001), null);
+        assertThrows(TranscriptIngestException.class, () -> service.ingest("service-secret", oversized));
+        verifyNoInteractions(meetings, jdbc);
+    }
+
+    private TranscriptIngestRequest request() {
+        return new TranscriptIngestRequest("123456789", "room-session-id", "upstream-message-id",
+                Instant.parse("2026-12-09T10:00:00Z"), "hello", "speaker-1");
+    }
+
+    private Meeting meeting(String status) {
+        return new Meeting("123456789", "subject", null, null, "host", null,
+                Instant.parse("2026-12-09T09:00:00Z"), Instant.parse("2026-12-09T11:00:00Z"), status);
+    }
+}

@@ -24,6 +24,20 @@ class AuthSecurityConfigurationTest {
     }
 
     @Test
+    void transcriptIngestIsExcludedFromCsrfOnlyAtExactInternalRoute() {
+        var matcher = CsrfConfiguration.transcriptIngestCsrfExemption();
+        var ingest = new MockHttpServletRequest("POST", "/mapi/internal/transcripts/v1");
+        ingest.setContextPath("/mapi");
+        var adjacent = new MockHttpServletRequest("POST", "/mapi/internal/transcripts/v1/other");
+        adjacent.setContextPath("/mapi");
+        var disclosure = new MockHttpServletRequest("POST", "/mapi/open/desktop/meetings/123456789/minutes/disclosure");
+        disclosure.setContextPath("/mapi");
+        assertTrue(matcher.matches(ingest));
+        assertFalse(matcher.matches(adjacent));
+        assertFalse(matcher.matches(disclosure));
+    }
+
+    @Test
     void bearerMobileAuthRoutesAreExcludedFromCsrfButBrowserAuthRemainsProtected() {
         var matcher = CsrfConfiguration.mobileBearerCsrfExemption();
         var mobileLogout = new MockHttpServletRequest("POST", "/mapi/auth/mobile/logout");

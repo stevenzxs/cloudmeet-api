@@ -30,7 +30,7 @@ class PostgresSchemaIntegrationTest {
 
         Set<String> tables = jdbc.queryForList("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'", String.class)
             .stream().collect(Collectors.toSet());
-        assertTrue(tables.containsAll(Set.of("meeting", "meeting_creator_recovery", "host_transfer_operation",
+        assertTrue(tables.containsAll(Set.of("meeting", "meeting_transcript_segment", "meeting_creator_recovery", "host_transfer_operation",
             "meeting_host_authority", "creator_host_reclaim", "host_transfer_recovery_audit", "meeting_banner",
             "user_account", "user_session", "admin_audit", "service_status", "lifecycle_event", "lifecycle_instance")), "all baseline tables must be migrated");
 
@@ -54,7 +54,16 @@ class PostgresSchemaIntegrationTest {
         assertTrue(indexes.contains("idx_meeting_visible_time"));
         Set<String> flywayVersions = jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success = TRUE", String.class)
             .stream().collect(Collectors.toSet());
-        assertEquals(Set.of("1", "2", "3", "4", "5", "6"), flywayVersions, "migration versions must be unique and include admin console storage");
+        assertEquals(Set.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10"), flywayVersions,
+            "migration versions must include transcript storage, disclosure, and scheduler state");
+        Set<String> minutesColumns = jdbc.queryForList(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'meeting_minutes'",
+            String.class).stream().collect(Collectors.toSet());
+        assertTrue(minutesColumns.containsAll(Set.of("disclosed_at", "last_segment_at", "last_segment_id", "processing",
+            "processing_at", "processing_generation")), "minutes disclosure and scheduler columns must be migrated");
+        Set<String> transcriptIndexes = jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'meeting_transcript_segment'", String.class)
+            .stream().collect(Collectors.toSet());
+        assertTrue(transcriptIndexes.contains("idx_meeting_transcript_expiry"));
         assertTrue(jdbc.queryForObject("SELECT count(*) FROM information_schema.check_constraints WHERE constraint_name = 'meeting_host_authority_state_check'", Integer.class) > 0);
 
         Instant instant = Instant.parse("2026-11-29T12:34:56.123456Z");
