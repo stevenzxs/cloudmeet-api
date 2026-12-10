@@ -56,7 +56,7 @@ class MeetingMinutesSchedulerPostgresIntegrationTest {
                 VALUES (?, ?, ?, ?, ?, ?)
                 """, "minutes-meeting", "instance-1", "segment-1", Timestamp.from(now.minusSeconds(10)), "123456789", "Discussed launch date");
 
-        var provider = mock(DeepSeekMinutesClient.class);
+        var provider = mock(BailianMinutesClient.class);
         when(provider.isAvailable()).thenReturn(true);
         when(provider.summarize("Discussed launch date", "existing summary")).thenReturn("{\"summary\":\"Launch date discussed\",\"todos\":[]}");
         new MeetingMinutesScheduler(jdbc, provider, true).runOnce();
@@ -103,7 +103,7 @@ class MeetingMinutesSchedulerPostgresIntegrationTest {
                 VALUES (?, ?, ?, ?, ?, ?)
                 """, "pause-meeting", "instance-2", "segment-1", Timestamp.from(now.minusSeconds(10)), "987654321", "New text");
 
-        var provider = mock(DeepSeekMinutesClient.class);
+        var provider = mock(BailianMinutesClient.class);
         when(provider.isAvailable()).thenReturn(true);
         doAnswer(call -> {
             jdbc.update("""
@@ -146,7 +146,7 @@ class MeetingMinutesSchedulerPostgresIntegrationTest {
                 VALUES (?, ?, ?, ?, ?, ?)
                 """, "concurrent-meeting", "instance-3", "segment-1", Timestamp.from(now.minusSeconds(10)), "192837465", "One update");
 
-        var provider = mock(DeepSeekMinutesClient.class);
+        var provider = mock(BailianMinutesClient.class);
         when(provider.isAvailable()).thenReturn(true);
         var providerStarted = new CountDownLatch(1);
         var releaseProvider = new CountDownLatch(1);
@@ -196,10 +196,10 @@ class MeetingMinutesSchedulerPostgresIntegrationTest {
                 """, Timestamp.from(now.minusSeconds(600)), Timestamp.from(now.minusSeconds(30)));
         insertSegment(jdbc, "retry-meeting", "192837466", "retry-segment", now.minusSeconds(10));
 
-        var provider = mock(DeepSeekMinutesClient.class);
+        var provider = mock(BailianMinutesClient.class);
         when(provider.isAvailable()).thenReturn(true);
         when(provider.summarize("retention test text", "prior summary"))
-                .thenThrow(new DeepSeekMinutesClient.ProviderException("HTTP_503"))
+                .thenThrow(new BailianMinutesClient.ProviderException("HTTP_503"))
                 .thenReturn("retried summary");
 
         var scheduler = new MeetingMinutesScheduler(jdbc, provider, true);

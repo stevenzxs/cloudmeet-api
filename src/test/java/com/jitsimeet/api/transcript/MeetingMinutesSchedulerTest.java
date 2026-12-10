@@ -14,7 +14,7 @@ class MeetingMinutesSchedulerTest {
     @Test
     void schedulerDoesNotQueryOrCallProviderWhenDisabled() {
         var jdbc = mock(JdbcTemplate.class);
-        var provider = mock(DeepSeekMinutesClient.class);
+        var provider = mock(BailianMinutesClient.class);
         var scheduler = new MeetingMinutesScheduler(jdbc, provider, false);
 
         scheduler.runOnce();
@@ -25,7 +25,7 @@ class MeetingMinutesSchedulerTest {
     @Test
     void emptyTranscriptDeltaReleasesClaimAndRestoresIdleStatus() {
         var jdbc = mock(JdbcTemplate.class);
-        var provider = mock(DeepSeekMinutesClient.class);
+        var provider = mock(BailianMinutesClient.class);
         when(provider.isAvailable()).thenReturn(true);
         when(jdbc.queryForList(anyString(), eq(String.class))).thenReturn(List.of("123456789"));
         when(jdbc.queryForObject(anyString(), eq(String.class), eq("123456789"))).thenReturn("meeting-id");
@@ -43,10 +43,10 @@ class MeetingMinutesSchedulerTest {
     @Test
     void providerFailureDoesNotAdvanceTranscriptCursorOrReplaceMinutes() {
         var jdbc = mock(JdbcTemplate.class);
-        var provider = mock(DeepSeekMinutesClient.class);
+        var provider = mock(BailianMinutesClient.class);
         when(provider.isAvailable()).thenReturn(true);
         when(provider.summarize("new transcript", "existing minutes"))
-                .thenThrow(new DeepSeekMinutesClient.ProviderException("HTTP_503"));
+                .thenThrow(new BailianMinutesClient.ProviderException("HTTP_503"));
         when(jdbc.queryForList(anyString(), eq(String.class))).thenReturn(List.of("123456789"));
         when(jdbc.queryForObject(anyString(), eq(String.class), eq("123456789"))).thenReturn("meeting-id");
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
@@ -63,7 +63,7 @@ class MeetingMinutesSchedulerTest {
     @Test
     void commitIsFencedByClaimGenerationSoLateResultsCannotOverwriteAfterPauseAndResume() {
         var jdbc = mock(JdbcTemplate.class);
-        var provider = mock(DeepSeekMinutesClient.class);
+        var provider = mock(BailianMinutesClient.class);
         when(provider.isAvailable()).thenReturn(true);
         when(provider.summarize("new transcript", "existing minutes")).thenReturn("updated minutes");
         when(jdbc.queryForList(anyString(), eq(String.class))).thenReturn(List.of("123456789"));

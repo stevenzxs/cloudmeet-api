@@ -7,11 +7,11 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class MinutesProviderConfiguration {
     @Bean
-    DeepSeekMinutesClient deepSeekMinutesClient(
-            @Value("${app.transcript.minutes.deepseek-enabled:false}") boolean enabled,
-            @Value("${app.transcript.minutes.deepseek-api-key:}") String apiKey,
-            @Value("${app.transcript.minutes.deepseek-endpoint:https://api.deepseek.com/chat/completions}") String endpoint,
-            @Value("${app.transcript.minutes.deepseek-model:deepseek-chat}") String model) {
-        return new DeepSeekMinutesClient(enabled, apiKey, endpoint, model);
+    BailianMinutesClient bailianMinutesClient(
+            @Value("${app.transcript.minutes.bailian-enabled:false}") boolean enabled,
+            @Value("${app.transcript.minutes.bailian-api-key:}") String apiKey,
+            @Value("${app.transcript.minutes.bailian-endpoint:https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions}") String endpoint,
+            @Value("${app.transcript.minutes.bailian-model:qwen3.7-flash}") String model) {
+        return new BailianMinutesClient(enabled, apiKey, endpoint, model);
     }
 }

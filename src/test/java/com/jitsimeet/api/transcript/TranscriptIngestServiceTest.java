@@ -77,7 +77,8 @@ class TranscriptIngestServiceTest {
     }
 
     private Meeting meeting(String status) {
+        Instant now = Instant.now();
         return new Meeting("123456789", "subject", null, null, "host", null,
-                Instant.parse("2026-12-09T09:00:00Z"), Instant.parse("2026-12-09T11:00:00Z"), status);
+                now.minusSeconds(3600), now.plusSeconds(3600), status);
     }
 }

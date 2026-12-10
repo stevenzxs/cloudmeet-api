@@ -17,10 +17,10 @@ import java.util.List;
 public class MeetingMinutesScheduler {
     private static final Logger log = LoggerFactory.getLogger(MeetingMinutesScheduler.class);
     private final JdbcTemplate jdbc;
-    private final DeepSeekMinutesClient provider;
+    private final BailianMinutesClient provider;
     private final boolean enabled;
 
-    public MeetingMinutesScheduler(JdbcTemplate jdbc, DeepSeekMinutesClient provider,
+    public MeetingMinutesScheduler(JdbcTemplate jdbc, BailianMinutesClient provider,
             @Value("${app.transcript.minutes.scheduler-enabled:false}") boolean enabled) {
         this.jdbc = jdbc;
         this.provider = provider;
@@ -95,7 +95,7 @@ public class MeetingMinutesScheduler {
                 log.info("Minutes result discarded because meeting state changed");
             }
         } catch (RuntimeException error) {
-            String code = error instanceof DeepSeekMinutesClient.ProviderException providerError
+            String code = error instanceof BailianMinutesClient.ProviderException providerError
                     ? providerError.code() : "SUMMARY_FAILED";
             jdbc.update("""
                     UPDATE meeting_minutes SET status = CASE WHEN status = 'PAUSED' THEN status ELSE 'FAILED' END,

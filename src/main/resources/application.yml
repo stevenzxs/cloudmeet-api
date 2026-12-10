@@ -47,10 +47,10 @@ app:
   transcript:
     service-token: ${TRANSCRIPT_INGEST_SERVICE_TOKEN:}
     minutes:
-      deepseek-enabled: ${MEETING_MINUTES_DEEPSEEK_ENABLED:false}
-      deepseek-api-key: ${DEEPSEEK_API_KEY:}
-      deepseek-endpoint: ${DEEPSEEK_API_ENDPOINT:https://api.deepseek.com/chat/completions}
-      deepseek-model: ${DEEPSEEK_MODEL:deepseek-chat}
+      bailian-enabled: ${MEETING_MINUTES_BAILIAN_ENABLED:false}
+      bailian-api-key: ${BAILIAN_API_KEY:}
+      bailian-endpoint: ${BAILIAN_MINUTES_ENDPOINT:https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions}
+      bailian-model: ${BAILIAN_MINUTES_MODEL:qwen3.7-flash}
       scheduler-enabled: ${MEETING_MINUTES_SCHEDULER_ENABLED:false}
 
 mybatis-plus:
