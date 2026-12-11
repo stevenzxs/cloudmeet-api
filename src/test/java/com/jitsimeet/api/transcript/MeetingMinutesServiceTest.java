@@ -43,7 +43,7 @@ class MeetingMinutesServiceTest {
         var state = service.setSummaryEnabled("123456789", "host-key", false);
 
         assertEquals("PAUSED", state.status());
-        verify(jdbc).update(contains("INSERT INTO meeting_minutes"), anyString(), eq("PAUSED"), any(Instant.class));
+        verify(jdbc).update(contains("INSERT INTO meeting_minutes"), anyString(), eq("PAUSED"), any(java.sql.Timestamp.class));
     }
 
     @Test

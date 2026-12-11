@@ -56,7 +56,7 @@ public class MeetingMinutesService {
                   processing_at = CASE WHEN EXCLUDED.status = 'PAUSED' THEN NULL ELSE meeting_minutes.processing_at END,
                   processing_generation = CASE WHEN EXCLUDED.status = 'PAUSED'
                     THEN meeting_minutes.processing_generation + 1 ELSE meeting_minutes.processing_generation END
-                """, meeting.getId(), status, Instant.now());
+                """, meeting.getId(), status, Timestamp.from(Instant.now()));
         return read(roomName, hostKey);
     }
 
