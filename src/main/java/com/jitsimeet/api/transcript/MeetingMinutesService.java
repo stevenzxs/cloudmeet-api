@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.sql.Timestamp;
 import java.util.List;
 
 @Service
@@ -65,7 +66,7 @@ public class MeetingMinutesService {
                 INSERT INTO meeting_minutes (meeting_id, content, version, status, updated_at, disclosed_at)
                 VALUES (?, '', 0, 'PAUSED', ?, ?)
                 ON CONFLICT (meeting_id) DO UPDATE SET disclosed_at = COALESCE(meeting_minutes.disclosed_at, EXCLUDED.disclosed_at)
-                """, meeting.getId(), Instant.now(), Instant.now());
+                """, meeting.getId(), Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
     }
 
     private Meeting authorize(String roomName, String hostKey, boolean requireRunning) {

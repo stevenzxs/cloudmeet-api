@@ -64,7 +64,7 @@ class MeetingMinutesServiceTest {
         service.recordParticipantDisclosure("123456789", "host-key");
 
         verify(jdbc).update(contains("disclosed_at = COALESCE(meeting_minutes.disclosed_at, EXCLUDED.disclosed_at)"),
-                anyString(), any(Instant.class), any(Instant.class));
+                anyString(), any(java.sql.Timestamp.class), any(java.sql.Timestamp.class));
     }
 
     @Test
