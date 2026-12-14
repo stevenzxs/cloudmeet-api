@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.sql.Timestamp;
 import java.time.Instant;
 
 @Service
@@ -42,8 +43,8 @@ public class TranscriptIngestService {
                   (meeting_id, meeting_instance_id, segment_id, occurred_at, room_name, text_body, speaker_id, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (meeting_id, meeting_instance_id, segment_id) DO NOTHING
-                """, meeting.getId(), request.meetingInstanceId(), request.segmentId(), request.timestamp(),
-                request.roomName(), request.text(), request.speakerId(), Instant.now());
+                """, meeting.getId(), request.meetingInstanceId(), request.segmentId(), Timestamp.from(request.timestamp()),
+                request.roomName(), request.text(), request.speakerId(), Timestamp.from(Instant.now()));
         return new IngestResult(true);
     }
 

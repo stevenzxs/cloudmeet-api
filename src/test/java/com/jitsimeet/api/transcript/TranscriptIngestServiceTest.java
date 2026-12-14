@@ -59,8 +59,8 @@ class TranscriptIngestServiceTest {
 
         assertTrue(result.accepted());
         verify(jdbc).update(contains("ON CONFLICT"), anyString(), eq("room-session-id"),
-                eq("upstream-message-id"), eq(Instant.parse("2026-12-09T10:00:00Z")),
-                eq("123456789"), eq("hello"), eq("speaker-1"), any(Instant.class));
+                eq("upstream-message-id"), eq(java.sql.Timestamp.from(Instant.parse("2026-12-09T10:00:00Z"))),
+                eq("123456789"), eq("hello"), eq("speaker-1"), any(java.sql.Timestamp.class));
     }
 
     @Test
