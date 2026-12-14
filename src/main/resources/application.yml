@@ -47,11 +47,13 @@ app:
   transcript:
     service-token: ${TRANSCRIPT_INGEST_SERVICE_TOKEN:}
     minutes:
-      bailian-enabled: ${MEETING_MINUTES_BAILIAN_ENABLED:false}
-      bailian-api-key: ${BAILIAN_API_KEY:}
+      bailian-enabled: ${MEETING_MINUTES_BAILIAN_ENABLED:true}
+      bailian-api-key: ${BAILIAN_API_KEY:${JIGASI_BAILIAN_API_KEY:}}
       bailian-endpoint: ${BAILIAN_MINUTES_ENDPOINT:https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions}
       bailian-model: ${BAILIAN_MINUTES_MODEL:qwen3.7-flash}
-      scheduler-enabled: ${MEETING_MINUTES_SCHEDULER_ENABLED:false}
+      scheduler-enabled: ${MEETING_MINUTES_SCHEDULER_ENABLED:true}
+      interval-ms: ${MEETING_MINUTES_INTERVAL_MS:60000}
+      initial-delay-ms: ${MEETING_MINUTES_INITIAL_DELAY_MS:15000}
 
 mybatis-plus:
   configuration:

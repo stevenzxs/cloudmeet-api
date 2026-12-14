@@ -8,7 +8,7 @@ import org.springframework.context.annotation.Configuration;
 public class MinutesProviderConfiguration {
     @Bean
     BailianMinutesClient bailianMinutesClient(
-            @Value("${app.transcript.minutes.bailian-enabled:false}") boolean enabled,
+            @Value("${app.transcript.minutes.bailian-enabled:true}") boolean enabled,
             @Value("${app.transcript.minutes.bailian-api-key:}") String apiKey,
             @Value("${app.transcript.minutes.bailian-endpoint:https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions}") String endpoint,
             @Value("${app.transcript.minutes.bailian-model:qwen3.7-flash}") String model) {

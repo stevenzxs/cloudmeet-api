@@ -21,14 +21,14 @@ public class MeetingMinutesScheduler {
     private final boolean enabled;
 
     public MeetingMinutesScheduler(JdbcTemplate jdbc, BailianMinutesClient provider,
-            @Value("${app.transcript.minutes.scheduler-enabled:false}") boolean enabled) {
+            @Value("${app.transcript.minutes.scheduler-enabled:true}") boolean enabled) {
         this.jdbc = jdbc;
         this.provider = provider;
         this.enabled = enabled;
     }
 
-    @Scheduled(fixedDelayString = "${app.transcript.minutes.interval-ms:300000}",
-            initialDelayString = "${app.transcript.minutes.initial-delay-ms:300000}")
+    @Scheduled(fixedDelayString = "${app.transcript.minutes.interval-ms:60000}",
+            initialDelayString = "${app.transcript.minutes.initial-delay-ms:15000}")
     public void scheduledRun() { runOnce(); }
 
     void runOnce() {

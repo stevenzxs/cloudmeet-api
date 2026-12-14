@@ -34,6 +34,30 @@ class TranscriptIngestServiceTest {
     }
 
     @Test
+    void minutesSummaryIsEnabledByDefaultAndReusesJigasiBailianKey() throws Exception {
+        var sources = new YamlPropertySourceLoader().load("application", new ClassPathResource("application.yml"));
+        var environment = new StandardEnvironment();
+        sources.forEach(environment.getPropertySources()::addLast);
+        environment.getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
+                "test", java.util.Map.of("JIGASI_BAILIAN_API_KEY", "jigasi-key")));
+        var placeholders = new org.springframework.boot.context.properties.bind.PropertySourcesPlaceholdersResolver(
+                environment.getPropertySources());
+        var binder = new Binder(ConfigurationPropertySources.get(environment), placeholders);
+
+        assertEquals(Boolean.TRUE, binder.bind("app.transcript.minutes.bailian-enabled", Boolean.class).get());
+        assertEquals(Boolean.TRUE, binder.bind("app.transcript.minutes.scheduler-enabled", Boolean.class).get());
+        assertEquals("jigasi-key", binder.bind("app.transcript.minutes.bailian-api-key", String.class).get());
+        assertEquals(60_000L, binder.bind("app.transcript.minutes.interval-ms", Long.class).get());
+
+        environment.getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
+                "override", java.util.Map.of("BAILIAN_API_KEY", "summary-key")));
+        var overrideBinder = new Binder(ConfigurationPropertySources.get(environment),
+                new org.springframework.boot.context.properties.bind.PropertySourcesPlaceholdersResolver(
+                        environment.getPropertySources()));
+        assertEquals("summary-key", overrideBinder.bind("app.transcript.minutes.bailian-api-key", String.class).get());
+    }
+
+    @Test
     void rejectsMissingOrIncorrectServiceTokenWithoutLookingUpMeeting() {
         assertThrows(TranscriptIngestException.class, () -> service.ingest(null, request()));
         assertThrows(TranscriptIngestException.class, () -> service.ingest("wrong", request()));
