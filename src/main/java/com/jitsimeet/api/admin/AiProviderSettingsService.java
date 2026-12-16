@@ -41,8 +41,11 @@ public class AiProviderSettingsService {
 
     public InternalAsrConfig getInternalAsrConfig() {
         Map<String, String> asr = values("asr");
-        return new InternalAsrConfig(defaults.isAsrEnabled(), value(asr, "apiKey", defaults.getAsrApiKey()),
-                value(asr, "workspaceId", defaults.getAsrWorkspaceId()), value(asr, "model", defaults.getAsrModel()));
+        String apiKey = value(asr, "apiKey", defaults.getAsrApiKey());
+        String workspaceId = value(asr, "workspaceId", defaults.getAsrWorkspaceId());
+        boolean enabled = (defaults.isAsrEnabled() || !asr.isEmpty())
+                && !apiKey.isBlank() && !workspaceId.isBlank();
+        return new InternalAsrConfig(enabled, apiKey, workspaceId, value(asr, "model", defaults.getAsrModel()));
     }
 
     public EffectiveMinutes getEffectiveMinutes(boolean deploymentEnabled, String deploymentKey,

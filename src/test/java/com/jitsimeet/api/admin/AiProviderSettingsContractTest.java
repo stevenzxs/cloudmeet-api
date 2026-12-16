@@ -35,6 +35,28 @@ class AiProviderSettingsContractTest {
     }
 
     @Test
+    void internalAsrIsEnabledWhenSavedCredentialsAndWorkspaceExist() {
+        var repository = mock(AiProviderSettingsRepository.class);
+        when(repository.findProvider("asr")).thenReturn(java.util.Map.of(
+                "apiKey", "saved-secret", "workspaceId", "saved-ws"));
+        var service = new AiProviderSettingsService(repository, new AiProviderSettingsProperties());
+
+        var config = service.getInternalAsrConfig();
+
+        org.junit.jupiter.api.Assertions.assertTrue(config.enabled());
+        org.junit.jupiter.api.Assertions.assertEquals("saved-ws", config.workspaceId());
+    }
+
+    @Test
+    void internalAsrRemainsDisabledWhenSavedCredentialsAreIncomplete() {
+        var repository = mock(AiProviderSettingsRepository.class);
+        when(repository.findProvider("asr")).thenReturn(java.util.Map.of("workspaceId", "saved-ws"));
+        var service = new AiProviderSettingsService(repository, new AiProviderSettingsProperties());
+
+        org.junit.jupiter.api.Assertions.assertFalse(service.getInternalAsrConfig().enabled());
+    }
+
+    @Test
     void malformedMinutesEndpointRejectedBeforeSave() throws Exception {
         AiProviderSettingsService settings = new AiProviderSettingsService(mock(AiProviderSettingsRepository.class), new AiProviderSettingsProperties());
         var mvc = MockMvcBuilders.standaloneSetup(new AdminAiSettingsController(settings)).build();
