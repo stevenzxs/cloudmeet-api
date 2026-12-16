@@ -16,7 +16,10 @@ BEGIN
         target_provider := NEW.provider;
     END IF;
     IF target_provider <> 'service-plan' THEN
-        RETURN NULL;
+        IF TG_OP = 'DELETE' THEN
+            RETURN OLD;
+        END IF;
+        RETURN NEW;
     END IF;
 
     LOCK TABLE meeting IN SHARE MODE;
@@ -27,7 +30,10 @@ BEGIN
         RAISE EXCEPTION 'Cannot change meeting service plan while a video meeting is running'
             USING ERRCODE = '23514';
     END IF;
-    RETURN NULL;
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
 
