@@ -10,6 +10,7 @@ import com.jitsimeet.api.mapper.MeetingMapper;
 import com.jitsimeet.api.auth.UserAccount;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.Instant;
 import java.nio.charset.StandardCharsets;
@@ -36,6 +37,7 @@ public class MeetingService {
      * @param meetingBannerMapper 会议电子屏 Mapper
      * @param jitsiTokenService   Jitsi JWT 签发服务
      */
+    @Autowired
     public MeetingService(MeetingMapper meetingMapper, MeetingBannerMapper meetingBannerMapper, JitsiTokenService jitsiTokenService,
                           CreatorRecoveryService creatorRecoveryService, HostAuthorityFence hostAuthorityFence,
                           com.jitsimeet.api.transcript.MeetingMinutesFinalizer minutesFinalizer) {
