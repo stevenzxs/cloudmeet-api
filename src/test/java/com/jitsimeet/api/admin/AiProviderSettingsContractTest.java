@@ -31,7 +31,9 @@ class AiProviderSettingsContractTest {
                 .andExpect(jsonPath("$.workspaceId").value("ws-1"))
                 .andExpect(jsonPath("$.model").value("asr-model"))
                 .andExpect(jsonPath("$.source").doesNotExist())
-                .andExpect(jsonPath("$.minutesApiKey").doesNotExist());
+                .andExpect(jsonPath("$.minutesApiKey").doesNotExist())
+                .andExpect(jsonPath("$.servicePlan").value("BAILIAN"))
+                .andExpect(jsonPath("$.directToken").doesNotExist());
     }
 
     @Test
@@ -124,5 +126,87 @@ class AiProviderSettingsContractTest {
                 () -> service.saveAsrOverride(new AsrSettingsUpdate("key", "invalid.workspace", "model")));
         org.junit.jupiter.api.Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
                 () -> service.saveAsrOverride(new AsrSettingsUpdate("key", "workspace-1", " ")));
+    }
+
+    @Test
+    void servicePlanAdminContractReadsWritesAndClearsWithoutToken() throws Exception {
+        var repository = mock(AiProviderSettingsRepository.class);
+        when(repository.findProvider("service-plan")).thenReturn(java.util.Map.of(
+                "plan", "MEETING_MANAGEMENT",
+                "asrWebSocketUrl", "wss://asr.example.test/v1/asr/stream/direct",
+                "summaryUrl", "http://ai.example.test/v1/ai/summary",
+                "minutesUrl", "http://ai.example.test/v1/ai/minutes"));
+        var service = new AiProviderSettingsService(repository, new AiProviderSettingsProperties());
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new UserProfileResponse(UUID.randomUUID(), "admin", "Admin", "管理员", UserStatus.APPROVED, UserRole.ADMIN, Instant.now()), null));
+        var mvc = MockMvcBuilders.standaloneSetup(new AdminAiSettingsController(service)).build();
+        try {
+            mvc.perform(get("/admin/system/ai-settings"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.servicePlan.plan").value("MEETING_MANAGEMENT"))
+                    .andExpect(jsonPath("$.servicePlan.asrWebSocketUrl").value("wss://asr.example.test/v1/asr/stream/direct"))
+                    .andExpect(jsonPath("$.servicePlan.directToken").doesNotExist());
+            mvc.perform(put("/admin/system/ai-settings/service-plan").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"plan\":\"MEETING_MANAGEMENT\",\"asrWebSocketUrl\":\"wss://asr.example.test/v1/asr/stream/direct\",\"summaryUrl\":\"http://ai.example.test/v1/ai/summary\",\"minutesUrl\":\"http://ai.example.test/v1/ai/minutes\"}"))
+                    .andExpect(status().isNoContent());
+            mvc.perform(get("/admin/system/ai-settings"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.servicePlan.source").value("admin"));
+            verify(repository).upsert(eq("service-plan"), eq("plan"), eq("MEETING_MANAGEMENT"), any(UUID.class));
+            verify(repository).upsert(eq("service-plan"), eq("asrWebSocketUrl"), eq("wss://asr.example.test/v1/asr/stream/direct"), any(UUID.class));
+            mvc.perform(delete("/admin/system/ai-settings/service-plan")).andExpect(status().isNoContent());
+            verify(repository).clear(eq("service-plan"), any(UUID.class));
+        } finally { SecurityContextHolder.clearContext(); }
+    }
+
+    @Test
+    void servicePlanRejectsInvalidEndpointsBeforeAnyWrites() {
+        var repository = mock(AiProviderSettingsRepository.class);
+        when(repository.findProvider("service-plan")).thenReturn(java.util.Map.of());
+        var service = new AiProviderSettingsService(repository, new AiProviderSettingsProperties());
+        var mvc = MockMvcBuilders.standaloneSetup(new AdminAiSettingsController(service)).build();
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new UserProfileResponse(UUID.randomUUID(), "admin", "Admin", "管理员", UserStatus.APPROVED, UserRole.ADMIN, Instant.now()), null));
+        try {
+            mvc.perform(put("/admin/system/ai-settings/service-plan").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"plan\":\"MEETING_MANAGEMENT\",\"asrWebSocketUrl\":\"http://asr.example.test/stream\",\"summaryUrl\":\"http://ai.example.test/v1/ai/summary\",\"minutesUrl\":\"http://ai.example.test/v1/ai/minutes\"}"))
+                    .andExpect(status().isBadRequest());
+        } catch (Exception e) { throw new AssertionError(e); }
+        finally { SecurityContextHolder.clearContext(); }
+        verify(repository, never()).upsert(eq("service-plan"), anyString(), anyString(), any());
+    }
+
+    @Test
+    void servicePlanUpdateAndClearAreRejectedWhileAnyVideoMeetingIsRunning() throws Exception {
+        var repository = mock(AiProviderSettingsRepository.class);
+        when(repository.findProvider("service-plan")).thenReturn(java.util.Map.of());
+        when(repository.hasRunningMeeting()).thenReturn(true);
+        var service = new AiProviderSettingsService(repository, new AiProviderSettingsProperties());
+        var mvc = MockMvcBuilders.standaloneSetup(new AdminAiSettingsController(service)).build();
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new UserProfileResponse(UUID.randomUUID(), "admin", "Admin", "管理员", UserStatus.APPROVED, UserRole.ADMIN, Instant.now()), null));
+        try {
+            mvc.perform(put("/admin/system/ai-settings/service-plan").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"plan\":\"BAILIAN\"}"))
+                    .andExpect(status().isConflict());
+            mvc.perform(delete("/admin/system/ai-settings/service-plan"))
+                    .andExpect(status().isConflict());
+        } finally { SecurityContextHolder.clearContext(); }
+        verify(repository, never()).upsert(eq("service-plan"), anyString(), anyString(), any());
+        verify(repository, never()).clear(eq("service-plan"), any());
+    }
+
+    @Test
+    void internalAsrUsesMeetingManagementUrlWithoutReturningToken() {
+        var repository = mock(AiProviderSettingsRepository.class);
+        when(repository.findProvider("service-plan")).thenReturn(java.util.Map.of(
+                "plan", "MEETING_MANAGEMENT", "asrWebSocketUrl", "wss://asr.example.test/v1/asr/stream/direct",
+                "summaryUrl", "http://ai.example.test/v1/ai/summary", "minutesUrl", "http://ai.example.test/v1/ai/minutes"));
+        var defaults = new AiProviderSettingsProperties();
+        defaults.setAsrEnabled(true);
+        var config = new AiProviderSettingsService(repository, defaults).getInternalAsrConfig();
+        org.junit.jupiter.api.Assertions.assertEquals("MEETING_MANAGEMENT", config.servicePlan());
+        org.junit.jupiter.api.Assertions.assertEquals("wss://asr.example.test/v1/asr/stream/direct", config.asrWebSocketUrl());
+        org.junit.jupiter.api.Assertions.assertNull(config.apiKey());
     }
 }

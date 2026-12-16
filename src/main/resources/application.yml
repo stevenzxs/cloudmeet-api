@@ -29,6 +29,11 @@ app:
     minutes-api-key: ${BAILIAN_API_KEY:}
     minutes-endpoint: ${BAILIAN_MINUTES_ENDPOINT:https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions}
     minutes-model: ${BAILIAN_MINUTES_MODEL:qwen3.7-flash}
+    service-plan: ${CLOUDMEET_MINUTES_SERVICE_PLAN:BAILIAN}
+    meeting-management-asr-web-socket-url: ${MEETING_MANAGEMENT_ASR_WS_URL:}
+    meeting-management-asr-sample-rate: ${MEETING_MANAGEMENT_ASR_SAMPLE_RATE:16000}
+    meeting-management-summary-url: ${MEETING_MANAGEMENT_SUMMARY_URL:}
+    meeting-management-minutes-url: ${MEETING_MANAGEMENT_MINUTES_URL:}
   auth:
     session-seconds: ${AUTH_SESSION_SECONDS:43200}
     login-max-failures: ${AUTH_LOGIN_MAX_FAILURES:10}

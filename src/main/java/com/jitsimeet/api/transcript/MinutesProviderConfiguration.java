@@ -6,14 +6,10 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration
 public class MinutesProviderConfiguration {
-    @Bean
-    MinutesProvider selectedMinutesProvider(
-            @Value("${app.transcript.minutes.service-plan:BAILIAN}") String servicePlan,
-            BailianMinutesClient bailian, IndependentAiClient independent) {
-        return switch (MeetingMinutesPlan.parse(servicePlan)) {
-            case BAILIAN -> bailian;
-            case MEETING_MANAGEMENT -> independent;
-        };
+    @Bean MinutesProvider selectedMinutesProvider(BailianMinutesClient bailian, IndependentAiClient independent,
+            com.jitsimeet.api.admin.AiProviderSettingsService settings,
+            @Value("${app.transcript.minutes.service-plan:BAILIAN}") String defaultPlan) {
+        return new DynamicMinutesProvider(bailian, independent, settings, defaultPlan);
     }
 
     @Bean

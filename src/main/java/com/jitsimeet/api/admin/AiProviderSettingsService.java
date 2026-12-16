@@ -3,6 +3,7 @@ package com.jitsimeet.api.admin;
 import com.jitsimeet.api.admin.dto.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
@@ -21,6 +22,7 @@ public class AiProviderSettingsService {
     }
 
     public record EffectiveMinutes(boolean enabled, String apiKey, String endpoint, String model, String source) { }
+    public record EffectiveServicePlan(String plan, String asrWebSocketUrl, String summaryUrl, String minutesUrl, String source) { }
 
     private Map<String, String> values(String provider) {
         return repository.findProvider(provider);
@@ -29,6 +31,8 @@ public class AiProviderSettingsService {
     public AdminAiSettingsView getAdminView() {
         Map<String, String> asr = values("asr");
         Map<String, String> minutes = values("minutes");
+        Map<String, String> servicePlan = values("service-plan");
+        String plan = value(servicePlan, "plan", defaults.getServicePlan());
         return new AdminAiSettingsView(
                 new AdminAiSettingsView.ProviderView(defaults.isAsrEnabled() && !value(asr, "apiKey", defaults.getAsrApiKey()).isBlank()
                                 && !value(asr, "workspaceId", defaults.getAsrWorkspaceId()).isBlank(), source(asr),
@@ -36,16 +40,65 @@ public class AiProviderSettingsService {
                         value(asr, "model", defaults.getAsrModel()), configured(asr, "apiKey", defaults.getAsrApiKey())),
                 new AdminAiSettingsView.ProviderView(defaults.isMinutesEnabled() && !value(minutes, "apiKey", defaults.getMinutesApiKey()).isBlank(), source(minutes), null,
                         value(minutes, "endpoint", defaults.getMinutesEndpoint()),
-                        value(minutes, "model", defaults.getMinutesModel()), configured(minutes, "apiKey", defaults.getMinutesApiKey())));
+                        value(minutes, "model", defaults.getMinutesModel()), configured(minutes, "apiKey", defaults.getMinutesApiKey())),
+                new AdminAiSettingsView.ServicePlanView(plan, source(servicePlan),
+                        value(servicePlan, "asrWebSocketUrl", defaults.getMeetingManagementAsrWebSocketUrl()),
+                        value(servicePlan, "summaryUrl", defaults.getMeetingManagementSummaryUrl()),
+                        value(servicePlan, "minutesUrl", defaults.getMeetingManagementMinutesUrl()),
+                        servicePlanConfigured(plan, servicePlan, defaults)));
+    }
+
+    public EffectiveServicePlan getEffectiveServicePlan() {
+        Map<String, String> values = values("service-plan");
+        String plan = value(values, "plan", defaults.getServicePlan());
+        String summaryUrl = value(values, "summaryUrl", defaults.getMeetingManagementSummaryUrl());
+        String minutesUrl = value(values, "minutesUrl", defaults.getMeetingManagementMinutesUrl());
+        if (!values.containsKey("summaryUrl") && !defaults.getMeetingManagementSummaryUrl().equals(summaryUrl)) summaryUrl = defaults.getMeetingManagementSummaryUrl();
+        return new EffectiveServicePlan(plan,
+                value(values, "asrWebSocketUrl", defaults.getMeetingManagementAsrWebSocketUrl()),
+                summaryUrl, minutesUrl, source(values));
+    }
+
+    @Transactional
+    public void saveServicePlanOverride(ServicePlanSettingsUpdate request) {
+        ensureNoRunningMeeting();
+        if (request == null || request.plan() == null) throw bad();
+        String plan = request.plan().trim().toUpperCase(java.util.Locale.ROOT);
+        if (!plan.equals("BAILIAN") && !plan.equals("MEETING_MANAGEMENT")) throw bad();
+        Map<String, String> current = values("service-plan");
+        String asrUrl = preserveNull(request.asrWebSocketUrl(), current, "asrWebSocketUrl", defaults.getMeetingManagementAsrWebSocketUrl());
+        String summaryUrl = preserveNull(request.summaryUrl(), current, "summaryUrl", defaults.getMeetingManagementSummaryUrl());
+        String minutesUrl = preserveNull(request.minutesUrl(), current, "minutesUrl", defaults.getMeetingManagementMinutesUrl());
+        if (!plan.equals("BAILIAN") && (!validWebSocket(asrUrl) || !validHttp(summaryUrl) || !validHttp(minutesUrl))) throw bad();
+        UUID actor = actorId();
+        saveChanged("service-plan", current, "asrWebSocketUrl", asrUrl, actor);
+        saveChanged("service-plan", current, "summaryUrl", summaryUrl, actor);
+        saveChanged("service-plan", current, "minutesUrl", minutesUrl, actor);
+        saveChanged("service-plan", current, "plan", plan, actor);
+    }
+
+    @Transactional
+    public void clearServicePlanOverride() { ensureNoRunningMeeting(); repository.clear("service-plan", actorId()); }
+
+    private void ensureNoRunningMeeting() {
+        if (repository.hasRunningMeeting()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Cannot change meeting service plan while a video meeting is running");
+        }
     }
 
     public InternalAsrConfig getInternalAsrConfig() {
         Map<String, String> asr = values("asr");
+        EffectiveServicePlan servicePlan = getEffectiveServicePlan();
+        if ("MEETING_MANAGEMENT".equals(servicePlan.plan())) {
+            String url = servicePlan.asrWebSocketUrl();
+            boolean enabled = defaults.isAsrEnabled() && validWebSocket(url);
+            return new InternalAsrConfig(enabled, null, null, null, servicePlan.plan(), url, defaults.getMeetingManagementAsrSampleRate());
+        }
         String apiKey = value(asr, "apiKey", defaults.getAsrApiKey());
         String workspaceId = value(asr, "workspaceId", defaults.getAsrWorkspaceId());
         boolean enabled = (defaults.isAsrEnabled() || !asr.isEmpty())
                 && !apiKey.isBlank() && !workspaceId.isBlank();
-        return new InternalAsrConfig(enabled, apiKey, workspaceId, value(asr, "model", defaults.getAsrModel()));
+        return new InternalAsrConfig(enabled, apiKey, workspaceId, value(asr, "model", defaults.getAsrModel()), servicePlan.plan(), null, defaults.getMeetingManagementAsrSampleRate());
     }
 
     public EffectiveMinutes getEffectiveMinutes(boolean deploymentEnabled, String deploymentKey,
@@ -93,7 +146,12 @@ public class AiProviderSettingsService {
     }
     private void saveChanged(String provider, Map<String, String> current, String key, String value, UUID actor) {
         if ("\u0000preserve".equals(current.get(key))) return;
-        String fallback = provider.equals("asr") ? switch (key) {
+        String fallback = provider.equals("service-plan") ? switch (key) {
+            case "plan" -> defaults.getServicePlan();
+            case "asrWebSocketUrl" -> defaults.getMeetingManagementAsrWebSocketUrl();
+            case "summaryUrl" -> defaults.getMeetingManagementSummaryUrl();
+            default -> defaults.getMeetingManagementMinutesUrl();
+        } : provider.equals("asr") ? switch (key) {
             case "apiKey" -> defaults.getAsrApiKey(); case "workspaceId" -> defaults.getAsrWorkspaceId(); default -> defaults.getAsrModel();
         } : switch (key) {
             case "apiKey" -> defaults.getMinutesApiKey(); case "endpoint" -> defaults.getMinutesEndpoint(); default -> defaults.getMinutesModel();
@@ -123,6 +181,28 @@ public class AiProviderSettingsService {
             var uri = java.net.URI.create(endpoint);
             return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null && uri.getUserInfo() == null;
         } catch (RuntimeException ignored) { return false; }
+    }
+    private static boolean validHttp(String endpoint) {
+        if (endpoint == null || endpoint.isBlank() || endpoint.length() > 2048) return false;
+        try {
+            var uri = java.net.URI.create(endpoint);
+            return ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                    && uri.getHost() != null && uri.getUserInfo() == null && uri.getFragment() == null;
+        } catch (RuntimeException ignored) { return false; }
+    }
+    private static boolean validWebSocket(String endpoint) {
+        if (endpoint == null || endpoint.isBlank() || endpoint.length() > 2048) return false;
+        try {
+            var uri = java.net.URI.create(endpoint);
+            return ("ws".equalsIgnoreCase(uri.getScheme()) || "wss".equalsIgnoreCase(uri.getScheme()))
+                    && uri.getHost() != null && uri.getUserInfo() == null && uri.getFragment() == null;
+        } catch (RuntimeException ignored) { return false; }
+    }
+    private static boolean servicePlanConfigured(String plan, Map<String, String> values, AiProviderSettingsProperties defaults) {
+        if ("BAILIAN".equals(plan)) return true;
+        return validWebSocket(value(values, "asrWebSocketUrl", defaults.getMeetingManagementAsrWebSocketUrl()))
+                && validHttp(value(values, "summaryUrl", defaults.getMeetingManagementSummaryUrl()))
+                && validHttp(value(values, "minutesUrl", defaults.getMeetingManagementMinutesUrl()));
     }
     private static ResponseStatusException bad() { return new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid AI provider settings"); }
 }

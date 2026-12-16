@@ -23,6 +23,12 @@ public class AdminAiSettingsController {
     @DeleteMapping("/admin/system/ai-settings/minutes")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void clearMinutes() { AdminSystemController.requireAdmin(); settings.clearMinutesOverride(); }
+    @PutMapping("/admin/system/ai-settings/service-plan")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void putServicePlan(@RequestBody ServicePlanSettingsUpdate request) { AdminSystemController.requireAdmin(); settings.saveServicePlanOverride(request); }
+    @DeleteMapping("/admin/system/ai-settings/service-plan")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void clearServicePlan() { AdminSystemController.requireAdmin(); settings.clearServicePlanOverride(); }
     @GetMapping("/internal/jigasi/v1/asr-config")
     public InternalAsrConfig internalAsr() { return settings.getInternalAsrConfig(); }
 }

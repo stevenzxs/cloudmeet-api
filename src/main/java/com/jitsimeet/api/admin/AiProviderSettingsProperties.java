@@ -12,6 +12,11 @@ public class AiProviderSettingsProperties {
     private String minutesApiKey = "";
     private String minutesEndpoint = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions";
     private String minutesModel = "qwen3.7-flash";
+    private String servicePlan = "BAILIAN";
+    private String meetingManagementAsrWebSocketUrl = "";
+    private String meetingManagementSummaryUrl = "";
+    private String meetingManagementMinutesUrl = "";
+    private int meetingManagementAsrSampleRate = 16000;
 
     public boolean isAsrEnabled() { return asrEnabled; }
     public void setAsrEnabled(boolean value) { asrEnabled = value; }
@@ -29,4 +34,14 @@ public class AiProviderSettingsProperties {
     public void setMinutesEndpoint(String value) { minutesEndpoint = value; }
     public String getMinutesModel() { return minutesModel; }
     public void setMinutesModel(String value) { minutesModel = value; }
+    public String getServicePlan() { return servicePlan; }
+    public void setServicePlan(String value) { servicePlan = value; }
+    public String getMeetingManagementAsrWebSocketUrl() { return meetingManagementAsrWebSocketUrl; }
+    public void setMeetingManagementAsrWebSocketUrl(String value) { meetingManagementAsrWebSocketUrl = value; }
+    public String getMeetingManagementSummaryUrl() { return meetingManagementSummaryUrl; }
+    public void setMeetingManagementSummaryUrl(String value) { meetingManagementSummaryUrl = value; }
+    public String getMeetingManagementMinutesUrl() { return meetingManagementMinutesUrl; }
+    public void setMeetingManagementMinutesUrl(String value) { meetingManagementMinutesUrl = value; }
+    public int getMeetingManagementAsrSampleRate() { return meetingManagementAsrSampleRate; }
+    public void setMeetingManagementAsrSampleRate(int value) { meetingManagementAsrSampleRate = value; }
 }

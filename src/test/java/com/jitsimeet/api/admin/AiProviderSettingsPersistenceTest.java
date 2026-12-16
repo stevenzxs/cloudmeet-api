@@ -20,8 +20,12 @@ class AiProviderSettingsPersistenceTest {
         var repository = new AiProviderSettingsRepository(new JdbcTemplate(source), new AdminAuditMapper(source));
         repository.upsert("asr", "apiKey", "only-asr-key", null);
         repository.upsert("minutes", "apiKey", "only-minutes-key", null);
+        repository.upsert("service-plan", "plan", "MEETING_MANAGEMENT", null);
+        repository.upsert("service-plan", "asrWebSocketUrl", "wss://asr.example.test/v1/asr/stream/direct", null);
         assertEquals("only-asr-key", repository.findProvider("asr").get("apiKey"));
         assertEquals("only-minutes-key", repository.findProvider("minutes").get("apiKey"));
+        assertEquals("MEETING_MANAGEMENT", repository.findProvider("service-plan").get("plan"));
+        assertEquals("wss://asr.example.test/v1/asr/stream/direct", repository.findProvider("service-plan").get("asrWebSocketUrl"));
         repository.clear("asr", null);
         assertTrue(repository.findProvider("asr").isEmpty());
         assertEquals("only-minutes-key", repository.findProvider("minutes").get("apiKey"));

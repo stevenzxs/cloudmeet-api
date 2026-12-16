@@ -60,4 +60,33 @@ class BailianMinutesClientTest {
         var error = assertThrows(BailianMinutesClient.ProviderException.class, () -> client.summarize("delta", ""));
         assertEquals("INVALID_RESPONSE", error.code());
     }
+
+    @Test
+    void generatesFinalMinutesAndMapsStructuredFields() throws Exception {
+        HttpClient http = mock(HttpClient.class);
+        @SuppressWarnings("unchecked") HttpResponse<String> response = mock(HttpResponse.class);
+        when(response.statusCode()).thenReturn(200);
+        when(response.body()).thenReturn("{\"choices\":[{\"message\":{\"content\":\"{\\\"title\\\":\\\"Launch\\\",\\\"summary\\\":\\\"Agreed\\\",\\\"decisions\\\":[\\\"Ship\\\"],\\\"risks\\\":[\\\"Delay\\\"],\\\"todos\\\":[{\\\"text\\\":\\\"Notify\\\",\\\"owner\\\":\\\"Lin\\\",\\\"dueDate\\\":\\\"Friday\\\",\\\"priority\\\":\\\"high\\\"}]}\"}}]}");
+        when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(response);
+
+        var client = new BailianMinutesClient(true, "test-secret", "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", "qwen3.7-flash", http);
+        FinalMinutes result = client.generateFinal("Meeting transcript", "123");
+        assertEquals("Launch", result.title());
+        assertEquals("Agreed", result.summary());
+        assertEquals(java.util.List.of("Ship"), result.decisions());
+        assertEquals(java.util.List.of("Delay"), result.risks());
+        assertEquals("Lin", result.todos().get(0).owner());
+    }
+
+    @Test
+    void rejectsFinalMinutesWithoutSummary() throws Exception {
+        HttpClient http = mock(HttpClient.class);
+        @SuppressWarnings("unchecked") HttpResponse<String> response = mock(HttpResponse.class);
+        when(response.statusCode()).thenReturn(200);
+        when(response.body()).thenReturn("{\"choices\":[{\"message\":{\"content\":\"{\\\"title\\\":\\\"Title only\\\"}\"}}]}");
+        when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(response);
+        var client = new BailianMinutesClient(true, "test-secret", "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", "qwen3.7-flash", http);
+        var error = assertThrows(BailianMinutesClient.ProviderException.class, () -> client.generateFinal("transcript", "123"));
+        assertEquals("INVALID_RESPONSE", error.code());
+    }
 }
