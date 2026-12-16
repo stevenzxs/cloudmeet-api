@@ -27,6 +27,7 @@ public class MeetingService {
     private final JitsiTokenService jitsiTokenService;
     private final CreatorRecoveryService creatorRecoveryService;
     private final HostAuthorityFence hostAuthorityFence;
+    private final com.jitsimeet.api.transcript.MeetingMinutesFinalizer minutesFinalizer;
 
     /**
      * 注入会议 Mapper。
@@ -36,12 +37,19 @@ public class MeetingService {
      * @param jitsiTokenService   Jitsi JWT 签发服务
      */
     public MeetingService(MeetingMapper meetingMapper, MeetingBannerMapper meetingBannerMapper, JitsiTokenService jitsiTokenService,
-                          CreatorRecoveryService creatorRecoveryService, HostAuthorityFence hostAuthorityFence) {
+                          CreatorRecoveryService creatorRecoveryService, HostAuthorityFence hostAuthorityFence,
+                          com.jitsimeet.api.transcript.MeetingMinutesFinalizer minutesFinalizer) {
         this.meetingMapper = meetingMapper;
         this.meetingBannerMapper = meetingBannerMapper;
         this.jitsiTokenService = jitsiTokenService;
         this.creatorRecoveryService = creatorRecoveryService;
         this.hostAuthorityFence = hostAuthorityFence;
+        this.minutesFinalizer = minutesFinalizer;
+    }
+
+    public MeetingService(MeetingMapper meetingMapper, MeetingBannerMapper meetingBannerMapper, JitsiTokenService jitsiTokenService,
+                          CreatorRecoveryService creatorRecoveryService, HostAuthorityFence hostAuthorityFence) {
+        this(meetingMapper, meetingBannerMapper, jitsiTokenService, creatorRecoveryService, hostAuthorityFence, null);
     }
 
     /**
@@ -180,6 +188,7 @@ public class MeetingService {
         requireAuthorizedWrite(meetingMapper.updateStatusAuthorized(roomName, meeting.getHostKey(),
                 meeting.getStatus(), Meeting.STATUS_ENDED));
         meeting.end();
+        if (minutesFinalizer != null) minutesFinalizer.finalizeMeeting(meeting.getId());
     }
 
     /**

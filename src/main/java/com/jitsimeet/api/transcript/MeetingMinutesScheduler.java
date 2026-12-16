@@ -17,10 +17,10 @@ import java.util.List;
 public class MeetingMinutesScheduler {
     private static final Logger log = LoggerFactory.getLogger(MeetingMinutesScheduler.class);
     private final JdbcTemplate jdbc;
-    private final BailianMinutesClient provider;
+    private final MinutesProvider provider;
     private final boolean enabled;
 
-    public MeetingMinutesScheduler(JdbcTemplate jdbc, BailianMinutesClient provider,
+    public MeetingMinutesScheduler(JdbcTemplate jdbc, MinutesProvider provider,
             @Value("${app.transcript.minutes.scheduler-enabled:true}") boolean enabled) {
         this.jdbc = jdbc;
         this.provider = provider;
@@ -62,6 +62,10 @@ public class MeetingMinutesScheduler {
         if (claimedState.isEmpty()) return;
         MinutesInput state = claimedState.get(0);
         try {
+            if (provider instanceof IndependentAiClient) {
+                String externalId = jdbc.queryForObject("SELECT room_name FROM meeting WHERE id = ?", String.class, meetingId);
+                IndependentAiClient.setCurrentMeetingId(externalId);
+            }
             List<TranscriptInput> segments = jdbc.query("""
                     WITH ordered AS (
                       SELECT occurred_at, segment_id, text_body,
@@ -93,9 +97,14 @@ public class MeetingMinutesScheduler {
             if (committed == 0) {
                 releaseClaim(meetingId, state.processingGeneration());
                 log.info("Minutes result discarded because meeting state changed");
+            } else {
+                jdbc.update("INSERT INTO meeting_minutes_stage (meeting_id, version, summary) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+                        meetingId, state.version() + 1, updated);
             }
         } catch (RuntimeException error) {
+            provider.setMeetingId(null);
             String code = error instanceof BailianMinutesClient.ProviderException providerError
+                    ? providerError.code() : error instanceof IndependentAiClient.ProviderException providerError
                     ? providerError.code() : "SUMMARY_FAILED";
             jdbc.update("""
                     UPDATE meeting_minutes SET status = CASE WHEN status = 'PAUSED' THEN status ELSE 'FAILED' END,
@@ -110,6 +119,7 @@ public class MeetingMinutesScheduler {
                 log.warn("Meeting minutes update failed: {} ({})", code, error.getClass().getSimpleName());
             }
         }
+        finally { provider.setMeetingId(null); }
     }
 
     private void releaseClaim(String meetingId, long generation) {

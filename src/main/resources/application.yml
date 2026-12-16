@@ -56,13 +56,18 @@ app:
   transcript:
     service-token: ${TRANSCRIPT_INGEST_SERVICE_TOKEN:}
     minutes:
+      service-plan: ${CLOUDMEET_MINUTES_SERVICE_PLAN:BAILIAN}
       bailian-enabled: ${MEETING_MINUTES_BAILIAN_ENABLED:false}
       bailian-api-key: ${BAILIAN_API_KEY:}
       bailian-endpoint: ${BAILIAN_MINUTES_ENDPOINT:https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions}
       bailian-model: ${BAILIAN_MINUTES_MODEL:qwen3.7-flash}
       scheduler-enabled: ${MEETING_MINUTES_SCHEDULER_ENABLED:false}
+      finalizer-enabled: ${MEETING_MINUTES_FINALIZER_ENABLED:false}
       interval-ms: ${MEETING_MINUTES_INTERVAL_MS:60000}
       initial-delay-ms: ${MEETING_MINUTES_INITIAL_DELAY_MS:15000}
+      independent-summary-url: ${MEETING_MANAGEMENT_SUMMARY_URL:}
+      independent-minutes-url: ${MEETING_MANAGEMENT_MINUTES_URL:}
+      independent-timeout-seconds: ${MEETING_MANAGEMENT_AI_TIMEOUT_SECONDS:45}
 
 mybatis-plus:
   configuration:

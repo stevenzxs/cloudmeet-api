@@ -7,6 +7,16 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class MinutesProviderConfiguration {
     @Bean
+    MinutesProvider selectedMinutesProvider(
+            @Value("${app.transcript.minutes.service-plan:BAILIAN}") String servicePlan,
+            BailianMinutesClient bailian, IndependentAiClient independent) {
+        return switch (MeetingMinutesPlan.parse(servicePlan)) {
+            case BAILIAN -> bailian;
+            case MEETING_MANAGEMENT -> independent;
+        };
+    }
+
+    @Bean
     @org.springframework.context.annotation.Primary
     BailianMinutesClient bailianMinutesClient(
             @Value("${app.transcript.minutes.bailian-enabled:false}") boolean enabled,

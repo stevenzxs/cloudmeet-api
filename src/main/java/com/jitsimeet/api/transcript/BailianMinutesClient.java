@@ -10,7 +10,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Map;
 
-public final class BailianMinutesClient {
+public final class BailianMinutesClient implements MinutesProvider {
     private final boolean enabled;
     private final String apiKey;
     private final URI endpoint;
@@ -86,6 +86,10 @@ public final class BailianMinutesClient {
         } catch (Exception error) {
             throw new ProviderException("PROVIDER_ERROR");
         }
+    }
+
+    @Override public FinalMinutes generateFinal(String transcript, String meetingId) {
+        throw new IllegalStateException("Final minutes generation is not supported by the Bailian incremental provider");
     }
 
     private static String safe(String value) { return value == null ? "" : value; }
