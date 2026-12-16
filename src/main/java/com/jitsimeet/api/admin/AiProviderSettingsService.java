@@ -1,0 +1,125 @@
+package com.jitsimeet.api.admin;
+
+import com.jitsimeet.api.admin.dto.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.security.core.context.SecurityContextHolder;
+import com.jitsimeet.api.auth.dto.UserProfileResponse;
+
+@Service
+public class AiProviderSettingsService {
+    private final AiProviderSettingsRepository repository;
+    private final AiProviderSettingsProperties defaults;
+
+    public AiProviderSettingsService(AiProviderSettingsRepository repository, AiProviderSettingsProperties defaults) {
+        this.repository = repository;
+        this.defaults = defaults;
+    }
+
+    public record EffectiveMinutes(boolean enabled, String apiKey, String endpoint, String model, String source) { }
+
+    private Map<String, String> values(String provider) {
+        return repository.findProvider(provider);
+    }
+
+    public AdminAiSettingsView getAdminView() {
+        Map<String, String> asr = values("asr");
+        Map<String, String> minutes = values("minutes");
+        return new AdminAiSettingsView(
+                new AdminAiSettingsView.ProviderView(defaults.isAsrEnabled() && !value(asr, "apiKey", defaults.getAsrApiKey()).isBlank()
+                                && !value(asr, "workspaceId", defaults.getAsrWorkspaceId()).isBlank(), source(asr),
+                        value(asr, "workspaceId", defaults.getAsrWorkspaceId()), null,
+                        value(asr, "model", defaults.getAsrModel()), configured(asr, "apiKey", defaults.getAsrApiKey())),
+                new AdminAiSettingsView.ProviderView(defaults.isMinutesEnabled() && !value(minutes, "apiKey", defaults.getMinutesApiKey()).isBlank(), source(minutes), null,
+                        value(minutes, "endpoint", defaults.getMinutesEndpoint()),
+                        value(minutes, "model", defaults.getMinutesModel()), configured(minutes, "apiKey", defaults.getMinutesApiKey())));
+    }
+
+    public InternalAsrConfig getInternalAsrConfig() {
+        Map<String, String> asr = values("asr");
+        return new InternalAsrConfig(defaults.isAsrEnabled(), value(asr, "apiKey", defaults.getAsrApiKey()),
+                value(asr, "workspaceId", defaults.getAsrWorkspaceId()), value(asr, "model", defaults.getAsrModel()));
+    }
+
+    public EffectiveMinutes getEffectiveMinutes(boolean deploymentEnabled, String deploymentKey,
+            String deploymentEndpoint, String deploymentModel) {
+        Map<String, String> minutes = values("minutes");
+        return new EffectiveMinutes(deploymentEnabled && defaults.isMinutesEnabled(),
+                value(minutes, "apiKey", deploymentKey), value(minutes, "endpoint", deploymentEndpoint),
+                value(minutes, "model", deploymentModel), source(minutes));
+    }
+
+    public void saveAsrOverride(AsrSettingsUpdate request) {
+        if (request == null) throw bad();
+        Map<String, String> current = values("asr");
+        String key = preserveBlank(request.apiKey(), current, "apiKey", defaults.getAsrApiKey());
+        String workspace = preserveNull(request.workspaceId(), current, "workspaceId", defaults.getAsrWorkspaceId());
+        String model = preserveNull(request.model(), current, "model", defaults.getAsrModel());
+        if (blankOrTooLong(key, 4096) || workspace == null || !workspace.matches("[A-Za-z0-9_-]{1,128}")
+                || blankOrTooLong(model, 128)) throw bad();
+        UUID actor = actorId();
+        if ((request.apiKey() == null || request.apiKey().isBlank()) && current.containsKey("apiKey")) current.put("apiKey", "\u0000preserve");
+        saveChanged("asr", current, "apiKey", key, actor);
+        saveChanged("asr", current, "workspaceId", workspace, actor);
+        saveChanged("asr", current, "model", model, actor);
+    }
+
+    public void saveMinutesOverride(MinutesSettingsUpdate request) {
+        if (request == null) throw bad();
+        Map<String, String> current = values("minutes");
+        String key = preserveBlank(request.apiKey(), current, "apiKey", defaults.getMinutesApiKey());
+        String endpoint = preserveNull(request.endpoint(), current, "endpoint", defaults.getMinutesEndpoint());
+        String model = preserveNull(request.model(), current, "model", defaults.getMinutesModel());
+        if (blankOrTooLong(key, 4096) || !validHttps(endpoint) || blankOrTooLong(model, 128)) throw bad();
+        UUID actor = actorId();
+        if ((request.apiKey() == null || request.apiKey().isBlank()) && current.containsKey("apiKey")) current.put("apiKey", "\u0000preserve");
+        saveChanged("minutes", current, "apiKey", key, actor);
+        saveChanged("minutes", current, "endpoint", endpoint, actor);
+        saveChanged("minutes", current, "model", model, actor);
+    }
+
+    public void clearAsrOverride() { repository.clear("asr", actorId()); }
+    public void clearMinutesOverride() { repository.clear("minutes", actorId()); }
+
+    private void save(String provider, String key, String value, UUID actor) {
+        repository.upsert(provider, key, value, actor);
+    }
+    private void saveChanged(String provider, Map<String, String> current, String key, String value, UUID actor) {
+        if ("\u0000preserve".equals(current.get(key))) return;
+        String fallback = provider.equals("asr") ? switch (key) {
+            case "apiKey" -> defaults.getAsrApiKey(); case "workspaceId" -> defaults.getAsrWorkspaceId(); default -> defaults.getAsrModel();
+        } : switch (key) {
+            case "apiKey" -> defaults.getMinutesApiKey(); case "endpoint" -> defaults.getMinutesEndpoint(); default -> defaults.getMinutesModel();
+        };
+        if (!value.equals(fallback) || current.containsKey(key)) save(provider, key, value, actor);
+    }
+    private static UUID actorId() {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        return authentication != null && authentication.getPrincipal() instanceof UserProfileResponse profile ? profile.id() : null;
+    }
+    private static String preserveBlank(String input, Map<String, String> old, String key, String fallback) {
+        return input == null || input.isBlank() ? value(old, key, fallback) : input.trim();
+    }
+    private static String preserveNull(String input, Map<String, String> old, String key, String fallback) {
+        return input == null ? value(old, key, fallback) : input.trim();
+    }
+    private static String value(Map<String, String> values, String key, String fallback) {
+        return values.getOrDefault(key, fallback == null ? "" : fallback);
+    }
+    private static boolean configured(Map<String, String> values, String key, String fallback) {
+        return !value(values, key, fallback).isBlank();
+    }
+    private static String source(Map<String, String> values) { return values.isEmpty() ? "compose" : "admin"; }
+    private static boolean blankOrTooLong(String value, int max) { return value == null || value.isBlank() || value.length() > max; }
+    private static boolean validHttps(String endpoint) {
+        try {
+            var uri = java.net.URI.create(endpoint);
+            return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null && uri.getUserInfo() == null;
+        } catch (RuntimeException ignored) { return false; }
+    }
+    private static ResponseStatusException bad() { return new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid AI provider settings"); }
+}

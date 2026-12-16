@@ -34,19 +34,19 @@ class TranscriptIngestServiceTest {
     }
 
     @Test
-    void minutesSummaryIsEnabledByDefaultAndReusesJigasiBailianKey() throws Exception {
+    void minutesSummaryUsesIndependentDisabledComposeDefaults() throws Exception {
         var sources = new YamlPropertySourceLoader().load("application", new ClassPathResource("application.yml"));
         var environment = new StandardEnvironment();
         sources.forEach(environment.getPropertySources()::addLast);
         environment.getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
-                "test", java.util.Map.of("JIGASI_BAILIAN_API_KEY", "jigasi-key")));
+                "test", java.util.Map.of("JIGASI_BAILIAN_API_KEY", "asr-key")));
         var placeholders = new org.springframework.boot.context.properties.bind.PropertySourcesPlaceholdersResolver(
                 environment.getPropertySources());
         var binder = new Binder(ConfigurationPropertySources.get(environment), placeholders);
 
-        assertEquals(Boolean.TRUE, binder.bind("app.transcript.minutes.bailian-enabled", Boolean.class).get());
-        assertEquals(Boolean.TRUE, binder.bind("app.transcript.minutes.scheduler-enabled", Boolean.class).get());
-        assertEquals("jigasi-key", binder.bind("app.transcript.minutes.bailian-api-key", String.class).get());
+        assertEquals(Boolean.FALSE, binder.bind("app.transcript.minutes.bailian-enabled", Boolean.class).get());
+        assertEquals(Boolean.FALSE, binder.bind("app.transcript.minutes.scheduler-enabled", Boolean.class).get());
+        assertEquals("", binder.bind("app.transcript.minutes.bailian-api-key", String.class).get());
         assertEquals(60_000L, binder.bind("app.transcript.minutes.interval-ms", Long.class).get());
 
         environment.getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(

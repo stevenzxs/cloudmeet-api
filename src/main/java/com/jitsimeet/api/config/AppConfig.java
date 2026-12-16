@@ -9,6 +9,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  */
 @Configuration
 @EnableScheduling
-@EnableConfigurationProperties({JitsiTokenProperties.class, com.jitsimeet.api.admin.ServiceWatchdogProperties.class})
+@EnableConfigurationProperties({JitsiTokenProperties.class, com.jitsimeet.api.admin.ServiceWatchdogProperties.class,
+        com.jitsimeet.api.admin.AiProviderSettingsProperties.class})
 public class AppConfig {
 }

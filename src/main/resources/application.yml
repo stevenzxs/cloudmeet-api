@@ -20,6 +20,15 @@ spring:
       password: disabled
 
 app:
+  ai-settings:
+    asr-enabled: ${JIGASI_BAILIAN_ASR_ENABLED:false}
+    asr-api-key: ${JIGASI_BAILIAN_API_KEY:}
+    asr-workspace-id: ${BAILIAN_WORKSPACE_ID:}
+    asr-model: ${JIGASI_BAILIAN_ASR_MODEL:qwen-audio-3.0-asr-flash-streaming}
+    minutes-enabled: ${MEETING_MINUTES_BAILIAN_ENABLED:false}
+    minutes-api-key: ${BAILIAN_API_KEY:}
+    minutes-endpoint: ${BAILIAN_MINUTES_ENDPOINT:https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions}
+    minutes-model: ${BAILIAN_MINUTES_MODEL:qwen3.7-flash}
   auth:
     session-seconds: ${AUTH_SESSION_SECONDS:43200}
     login-max-failures: ${AUTH_LOGIN_MAX_FAILURES:10}
@@ -47,11 +56,11 @@ app:
   transcript:
     service-token: ${TRANSCRIPT_INGEST_SERVICE_TOKEN:}
     minutes:
-      bailian-enabled: ${MEETING_MINUTES_BAILIAN_ENABLED:true}
-      bailian-api-key: ${BAILIAN_API_KEY:${JIGASI_BAILIAN_API_KEY:}}
+      bailian-enabled: ${MEETING_MINUTES_BAILIAN_ENABLED:false}
+      bailian-api-key: ${BAILIAN_API_KEY:}
       bailian-endpoint: ${BAILIAN_MINUTES_ENDPOINT:https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions}
       bailian-model: ${BAILIAN_MINUTES_MODEL:qwen3.7-flash}
-      scheduler-enabled: ${MEETING_MINUTES_SCHEDULER_ENABLED:true}
+      scheduler-enabled: ${MEETING_MINUTES_SCHEDULER_ENABLED:false}
       interval-ms: ${MEETING_MINUTES_INTERVAL_MS:60000}
       initial-delay-ms: ${MEETING_MINUTES_INITIAL_DELAY_MS:15000}
 
