@@ -11,6 +11,9 @@ public class AdminAiSettingsController {
 
     @GetMapping("/admin/system/ai-settings")
     public AdminAiSettingsView get() { AdminSystemController.requireAdmin(); return settings.getAdminView(); }
+    @PutMapping("/admin/system/ai-settings/unified")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void putUnified(@RequestBody UnifiedAiSettingsUpdate request) { AdminSystemController.requireAdmin(); settings.saveUnifiedSettings(request); }
     @PutMapping("/admin/system/ai-settings/asr")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void putAsr(@RequestBody AsrSettingsUpdate request) { AdminSystemController.requireAdmin(); settings.saveAsrOverride(request); }

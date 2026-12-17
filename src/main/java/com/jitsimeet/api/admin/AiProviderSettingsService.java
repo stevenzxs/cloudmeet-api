@@ -25,7 +25,7 @@ public class AiProviderSettingsService {
     public record EffectiveServicePlan(String plan, String asrWebSocketUrl, String summaryUrl, String minutesUrl, String source) { }
 
     private Map<String, String> values(String provider) {
-        return repository.findProvider(provider);
+        return new java.util.HashMap<>(repository.findProvider(provider));
     }
 
     public AdminAiSettingsView getAdminView() {
@@ -80,9 +80,60 @@ public class AiProviderSettingsService {
     @Transactional
     public void clearServicePlanOverride() { ensureNoRunningMeeting(); repository.clear("service-plan", actorId()); }
 
+    @Transactional
+    public void saveUnifiedSettings(UnifiedAiSettingsUpdate request) {
+        ensureNoRunningMeeting();
+        if (request == null || request.plan() == null) throw bad();
+
+        String plan = request.plan().trim().toUpperCase(java.util.Locale.ROOT);
+        if (!plan.equals("BAILIAN") && !plan.equals("MEETING_MANAGEMENT")) throw bad();
+
+        Map<String, String> asr = values("asr");
+        Map<String, String> minutes = values("minutes");
+        Map<String, String> servicePlan = values("service-plan");
+        if (!servicePlan.containsKey("plan") && plan.equals(defaults.getServicePlan())) servicePlan.put("plan", "\u0000preserve");
+        String asrKey = preserveBlank(request.asrApiKey(), asr, "apiKey", defaults.getAsrApiKey());
+        String workspace = preserveNull(request.asrWorkspaceId(), asr, "workspaceId", defaults.getAsrWorkspaceId());
+        String asrModel = preserveNull(request.asrModel(), asr, "model", defaults.getAsrModel());
+        String minutesKey = preserveBlank(request.minutesApiKey(), minutes, "apiKey", defaults.getMinutesApiKey());
+        String endpoint = preserveNull(request.minutesEndpoint(), minutes, "endpoint", defaults.getMinutesEndpoint());
+        String minutesModel = preserveNull(request.minutesModel(), minutes, "model", defaults.getMinutesModel());
+        String asrUrl = preserveNull(request.asrWebSocketUrl(), servicePlan, "asrWebSocketUrl", defaults.getMeetingManagementAsrWebSocketUrl());
+        String summaryUrl = preserveNull(request.summaryUrl(), servicePlan, "summaryUrl", defaults.getMeetingManagementSummaryUrl());
+        String minutesUrl = preserveNull(request.minutesUrl(), servicePlan, "minutesUrl", defaults.getMeetingManagementMinutesUrl());
+
+        if ((request.asrApiKey() != null && !request.asrApiKey().isBlank() && blankOrTooLong(asrKey, 4096))
+                || workspace == null || !workspace.matches("[A-Za-z0-9_-]{1,128}")
+                || blankOrTooLong(asrModel, 128)
+                || (request.minutesApiKey() != null && !request.minutesApiKey().isBlank() && blankOrTooLong(minutesKey, 4096))
+                || !validHttps(endpoint) || blankOrTooLong(minutesModel, 128)
+                || (plan.equals("MEETING_MANAGEMENT") && (!validWebSocket(asrUrl) || !validHttp(summaryUrl) || !validHttp(minutesUrl)))) {
+            throw bad();
+        }
+
+        UUID actor = actorId();
+        preserveSecretIfBlank(request.asrApiKey(), asr, "apiKey");
+        preserveSecretIfBlank(request.minutesApiKey(), minutes, "apiKey");
+        saveChanged("asr", asr, "apiKey", asrKey, actor);
+        saveChanged("asr", asr, "workspaceId", workspace, actor);
+        saveChanged("asr", asr, "model", asrModel, actor);
+        saveChanged("minutes", minutes, "apiKey", minutesKey, actor);
+        saveChanged("minutes", minutes, "endpoint", endpoint, actor);
+        saveChanged("minutes", minutes, "model", minutesModel, actor);
+        saveChanged("service-plan", servicePlan, "asrWebSocketUrl", asrUrl, actor);
+        saveChanged("service-plan", servicePlan, "summaryUrl", summaryUrl, actor);
+        saveChanged("service-plan", servicePlan, "minutesUrl", minutesUrl, actor);
+        saveChanged("service-plan", servicePlan, "plan", plan, actor);
+    }
+
+    private static void preserveSecretIfBlank(String input, Map<String, String> current, String key) {
+        if ((input == null || input.isBlank()) && current.containsKey(key)) current.put(key, "\u0000preserve");
+    }
+
     private void ensureNoRunningMeeting() {
+        repository.lockMeetingTableForSettingsChange();
         if (repository.hasRunningMeeting()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Cannot change meeting service plan while a video meeting is running");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Cannot change AI settings while a video meeting is running");
         }
     }
 
@@ -109,7 +160,9 @@ public class AiProviderSettingsService {
                 value(minutes, "model", deploymentModel), source(minutes));
     }
 
+    @Transactional
     public void saveAsrOverride(AsrSettingsUpdate request) {
+        ensureNoRunningMeeting();
         if (request == null) throw bad();
         Map<String, String> current = values("asr");
         String key = preserveBlank(request.apiKey(), current, "apiKey", defaults.getAsrApiKey());
@@ -124,7 +177,9 @@ public class AiProviderSettingsService {
         saveChanged("asr", current, "model", model, actor);
     }
 
+    @Transactional
     public void saveMinutesOverride(MinutesSettingsUpdate request) {
+        ensureNoRunningMeeting();
         if (request == null) throw bad();
         Map<String, String> current = values("minutes");
         String key = preserveBlank(request.apiKey(), current, "apiKey", defaults.getMinutesApiKey());
@@ -138,8 +193,10 @@ public class AiProviderSettingsService {
         saveChanged("minutes", current, "model", model, actor);
     }
 
-    public void clearAsrOverride() { repository.clear("asr", actorId()); }
-    public void clearMinutesOverride() { repository.clear("minutes", actorId()); }
+    @Transactional
+    public void clearAsrOverride() { ensureNoRunningMeeting(); repository.clear("asr", actorId()); }
+    @Transactional
+    public void clearMinutesOverride() { ensureNoRunningMeeting(); repository.clear("minutes", actorId()); }
 
     private void save(String provider, String key, String value, UUID actor) {
         repository.upsert(provider, key, value, actor);

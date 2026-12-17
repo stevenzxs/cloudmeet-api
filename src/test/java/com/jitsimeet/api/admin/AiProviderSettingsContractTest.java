@@ -100,6 +100,8 @@ class AiProviderSettingsContractTest {
             catch (jakarta.servlet.ServletException expected) { org.junit.jupiter.api.Assertions.assertTrue(expected.getCause() instanceof org.springframework.security.access.AccessDeniedException); }
             try { mvc.perform(delete("/admin/system/ai-settings/asr")); org.junit.jupiter.api.Assertions.fail("Expected admin denial"); }
             catch (jakarta.servlet.ServletException expected) { org.junit.jupiter.api.Assertions.assertTrue(expected.getCause() instanceof org.springframework.security.access.AccessDeniedException); }
+            try { mvc.perform(put("/admin/system/ai-settings/unified").contentType(MediaType.APPLICATION_JSON).content("{}")); org.junit.jupiter.api.Assertions.fail("Expected admin denial"); }
+            catch (jakarta.servlet.ServletException expected) { org.junit.jupiter.api.Assertions.assertTrue(expected.getCause() instanceof org.springframework.security.access.AccessDeniedException); }
         } finally { SecurityContextHolder.clearContext(); }
     }
 
@@ -136,6 +138,8 @@ class AiProviderSettingsContractTest {
                 "asrWebSocketUrl", "wss://asr.example.test/v1/asr/stream/direct",
                 "summaryUrl", "http://ai.example.test/v1/ai/summary",
                 "minutesUrl", "http://ai.example.test/v1/ai/minutes"));
+        when(repository.hasRunningMeeting()).thenReturn(false);
+        when(repository.hasRunningMeeting()).thenReturn(false);
         var service = new AiProviderSettingsService(repository, new AiProviderSettingsProperties());
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 new UserProfileResponse(UUID.randomUUID(), "admin", "Admin", "管理员", UserStatus.APPROVED, UserRole.ADMIN, Instant.now()), null));
@@ -163,6 +167,8 @@ class AiProviderSettingsContractTest {
     void servicePlanRejectsInvalidEndpointsBeforeAnyWrites() {
         var repository = mock(AiProviderSettingsRepository.class);
         when(repository.findProvider("service-plan")).thenReturn(java.util.Map.of());
+        when(repository.hasRunningMeeting()).thenReturn(false);
+        when(repository.hasRunningMeeting()).thenReturn(false);
         var service = new AiProviderSettingsService(repository, new AiProviderSettingsProperties());
         var mvc = MockMvcBuilders.standaloneSetup(new AdminAiSettingsController(service)).build();
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
@@ -194,6 +200,97 @@ class AiProviderSettingsContractTest {
         } finally { SecurityContextHolder.clearContext(); }
         verify(repository, never()).upsert(eq("service-plan"), anyString(), anyString(), any());
         verify(repository, never()).clear(eq("service-plan"), any());
+    }
+
+    @Test
+    void unifiedAiSettingsEndpointAcceptsCombinedRequestAndKeepsSecretsOutOfResponse() throws Exception {
+        var repository = mock(AiProviderSettingsRepository.class);
+        when(repository.findProvider(anyString())).thenReturn(java.util.Map.of());
+        when(repository.hasRunningMeeting()).thenReturn(false);
+        var service = new AiProviderSettingsService(repository, new AiProviderSettingsProperties());
+        var mvc = MockMvcBuilders.standaloneSetup(new AdminAiSettingsController(service)).build();
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new UserProfileResponse(UUID.randomUUID(), "admin", "Admin", "管理员", UserStatus.APPROVED, UserRole.ADMIN, Instant.now()), null));
+        try {
+            mvc.perform(put("/admin/system/ai-settings/unified").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"plan\":\"BAILIAN\",\"asrApiKey\":\"asr-secret\",\"asrWorkspaceId\":\"ws-1\",\"asrModel\":\"asr-model\",\"minutesApiKey\":\"minutes-secret\",\"minutesEndpoint\":\"https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions\",\"minutesModel\":\"qwen-model\"}"))
+                    .andExpect(status().isNoContent());
+            verify(repository).upsert(eq("asr"), eq("apiKey"), eq("asr-secret"), any(UUID.class));
+            verify(repository).upsert(eq("minutes"), eq("apiKey"), eq("minutes-secret"), any(UUID.class));
+            verify(repository, atLeastOnce()).upsert(eq("asr"), anyString(), anyString(), any(UUID.class));
+            verify(repository, atLeastOnce()).upsert(eq("minutes"), anyString(), anyString(), any(UUID.class));
+        } finally { SecurityContextHolder.clearContext(); }
+    }
+
+    @Test
+    void everyAiSettingsWriteIsRejectedWhileAnyMeetingRuns() throws Exception {
+        var repository = mock(AiProviderSettingsRepository.class);
+        when(repository.hasRunningMeeting()).thenReturn(true);
+        var service = new AiProviderSettingsService(repository, new AiProviderSettingsProperties());
+        var mvc = MockMvcBuilders.standaloneSetup(new AdminAiSettingsController(service)).build();
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new UserProfileResponse(UUID.randomUUID(), "admin", "Admin", "管理员", UserStatus.APPROVED, UserRole.ADMIN, Instant.now()), null));
+        try {
+            mvc.perform(put("/admin/system/ai-settings/unified").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"plan\":\"BAILIAN\",\"asrWorkspaceId\":\"ws-1\",\"asrModel\":\"asr-model\",\"minutesEndpoint\":\"https://example.test/chat\",\"minutesModel\":\"qwen-model\"}"))
+                    .andExpect(status().isConflict());
+            mvc.perform(put("/admin/system/ai-settings/asr").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"workspaceId\":\"ws-1\",\"model\":\"asr-model\"}"))
+                    .andExpect(status().isConflict());
+            mvc.perform(put("/admin/system/ai-settings/minutes").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"endpoint\":\"https://example.test/chat\",\"model\":\"qwen-model\"}"))
+                    .andExpect(status().isConflict());
+            mvc.perform(delete("/admin/system/ai-settings/asr")).andExpect(status().isConflict());
+            mvc.perform(delete("/admin/system/ai-settings/minutes")).andExpect(status().isConflict());
+        } finally { SecurityContextHolder.clearContext(); }
+        verify(repository, never()).upsert(anyString(), anyString(), anyString(), any());
+        verify(repository, never()).clear(anyString(), any());
+    }
+
+    @Test
+    void unifiedSettingsPreserveBlankSecretsAndRejectInvalidPayloadBeforeWrites() {
+        var repository = mock(AiProviderSettingsRepository.class);
+        when(repository.findProvider("asr")).thenReturn(java.util.Map.of("apiKey", "old-asr", "workspaceId", "old-ws", "model", "old-asr-model"));
+        when(repository.findProvider("minutes")).thenReturn(java.util.Map.of("apiKey", "old-minutes", "endpoint", "https://old.example.test/chat", "model", "old-minutes-model"));
+        when(repository.findProvider("service-plan")).thenReturn(java.util.Map.of("plan", "BAILIAN"));
+        when(repository.hasRunningMeeting()).thenReturn(false);
+        var service = new AiProviderSettingsService(repository, new AiProviderSettingsProperties());
+        service.saveUnifiedSettings(new UnifiedAiSettingsUpdate("BAILIAN", " ", "new-ws", "new-asr-model",
+                "", "https://new.example.test/chat", "new-minutes-model", null, null, null));
+        verify(repository, never()).upsert(eq("asr"), eq("apiKey"), anyString(), any());
+        verify(repository, never()).upsert(eq("minutes"), eq("apiKey"), anyString(), any());
+
+        reset(repository);
+        when(repository.findProvider(anyString())).thenReturn(java.util.Map.of());
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> service.saveUnifiedSettings(new UnifiedAiSettingsUpdate("BAILIAN", null, "bad.workspace", "model",
+                        null, "http://insecure.example.test/chat", "model", null, null, null)));
+        verify(repository, never()).upsert(anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void unifiedSettingsAreConsumedByAsrAndMinutesRuntimeReaders() {
+        var repository = mock(AiProviderSettingsRepository.class);
+        when(repository.findProvider("asr")).thenReturn(java.util.Map.of(
+                "apiKey", "saved-asr", "workspaceId", "workspace-9", "model", "streaming-model"));
+        when(repository.findProvider("minutes")).thenReturn(java.util.Map.of(
+                "apiKey", "saved-minutes", "endpoint", "https://minutes.example.test/chat", "model", "summary-model"));
+        when(repository.findProvider("service-plan")).thenReturn(java.util.Map.of("plan", "BAILIAN"));
+        when(repository.hasRunningMeeting()).thenReturn(false);
+        var defaults = new AiProviderSettingsProperties();
+        defaults.setAsrEnabled(true);
+        defaults.setMinutesEnabled(true);
+        var service = new AiProviderSettingsService(repository, defaults);
+
+        var asr = service.getInternalAsrConfig();
+        var minutes = service.getEffectiveMinutes(true, "deployment-key", "https://deployment.example.test/chat", "deployment-model");
+
+        org.junit.jupiter.api.Assertions.assertEquals("saved-asr", asr.apiKey());
+        org.junit.jupiter.api.Assertions.assertEquals("workspace-9", asr.workspaceId());
+        org.junit.jupiter.api.Assertions.assertEquals("streaming-model", asr.model());
+        org.junit.jupiter.api.Assertions.assertEquals("saved-minutes", minutes.apiKey());
+        org.junit.jupiter.api.Assertions.assertEquals("https://minutes.example.test/chat", minutes.endpoint());
+        org.junit.jupiter.api.Assertions.assertEquals("summary-model", minutes.model());
     }
 
     @Test
