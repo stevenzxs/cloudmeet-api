@@ -6,9 +6,12 @@ import com.jitsimeet.api.domain.Meeting;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Update;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Options;
 
 import java.util.List;
 import java.util.Optional;
+import java.time.Instant;
 
 /**
  * 会议 Mapper，使用 MyBatis Plus 管理 PostgreSQL 中的 meeting 表。
@@ -35,6 +38,28 @@ public interface MeetingMapper extends BaseMapper<Meeting> {
 
     @Update("UPDATE meeting SET status = 'RUNNING' WHERE room_name = #{room} AND status = 'SCHEDULED'")
     int startScheduled(@Param("room") String room);
+
+    /** Atomically close a bounded batch of meetings whose running timeout has elapsed. */
+    @Select("""
+            WITH candidates AS (
+                SELECT id FROM meeting
+                WHERE status = 'RUNNING' AND started_at IS NOT NULL
+                  AND started_at <= #{cutoff} AND ended_at IS NULL
+                ORDER BY started_at
+                LIMIT #{batchSize}
+                FOR UPDATE SKIP LOCKED
+            ), updated AS (
+                UPDATE meeting m SET status = 'ENDED', ended_at = CURRENT_TIMESTAMP
+                FROM candidates c
+                WHERE m.id = c.id AND m.status = 'RUNNING' AND m.started_at <= #{cutoff} AND m.ended_at IS NULL
+                RETURNING m.id, m.started_at
+            )
+            SELECT id, started_at AS startedAt FROM updated
+            """)
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    List<RecoveredMeeting> recoverTimedOut(@Param("cutoff") Instant cutoff, @Param("batchSize") int batchSize);
+
+    record RecoveredMeeting(String id, Instant startedAt) {}
 
     /**
      * 根据会议号查询会议。

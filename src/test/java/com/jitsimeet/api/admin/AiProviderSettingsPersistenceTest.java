@@ -49,6 +49,31 @@ class AiProviderSettingsPersistenceTest {
         assertTrue(repository.findProvider("asr").isEmpty());
     }
 
+    @Test void databaseGuardAllowsSettingsWritesAfterMeetingIsRecovered() {
+        var source = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        Flyway.configure().dataSource(source).load().migrate();
+        var jdbc = new JdbcTemplate(source);
+        jdbc.update("DELETE FROM meeting WHERE room_name IN ('recovery-guard-test')");
+        jdbc.update("""
+                INSERT INTO meeting(id, room_name, subject, scheduled_start_time, scheduled_end_time,
+                    started_at, status, created_at)
+                VALUES (?, 'recovery-guard-test', 'guard test', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
+                    CURRENT_TIMESTAMP - INTERVAL '25 hours', 'RUNNING', CURRENT_TIMESTAMP)
+                """, java.util.UUID.randomUUID().toString());
+        var configuration = new org.apache.ibatis.session.Configuration();
+        configuration.setEnvironment(new org.apache.ibatis.mapping.Environment("test",
+                new org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory(), source));
+        configuration.addMapper(com.jitsimeet.api.mapper.MeetingMapper.class);
+        var mapper = new org.apache.ibatis.session.SqlSessionFactoryBuilder().build(configuration)
+                .openSession(true).getMapper(com.jitsimeet.api.mapper.MeetingMapper.class);
+        assertEquals(1, mapper.recoverTimedOut(java.time.Instant.now().minusSeconds(24 * 60 * 60L), 100).size());
+
+        var repository = new AiProviderSettingsRepository(jdbc, new AdminAuditMapper(source));
+        repository.upsert("service-plan", "plan", "MEETING_MANAGEMENT", null);
+
+        assertEquals("MEETING_MANAGEMENT", repository.findProvider("service-plan").get("plan"));
+    }
+
     @Test void unifiedSaveRollsBackAllNamespacesWhenPersistenceFails() {
         var source = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
         Flyway.configure().dataSource(source).load().migrate();
