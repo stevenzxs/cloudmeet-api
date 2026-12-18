@@ -1,0 +1,2 @@
+DROP TRIGGER IF EXISTS guard_service_plan_update_during_running_meeting ON admin_ai_provider_setting;
+DROP FUNCTION IF EXISTS prevent_service_plan_change_during_running_meeting();

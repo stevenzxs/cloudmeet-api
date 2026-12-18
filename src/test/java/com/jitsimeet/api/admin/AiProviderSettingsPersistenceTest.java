@@ -36,14 +36,15 @@ class AiProviderSettingsPersistenceTest {
         assertEquals("only-minutes-key", repository.findProvider("minutes").get("apiKey"));
     }
 
-    @Test void databaseGuardRejectsEveryAiProviderWriteAndDeleteDuringRunningMeeting() {
+    @Test void databaseAllowsEveryAiProviderWriteAndDeleteDuringRunningMeeting() {
         var source = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
         Flyway.configure().dataSource(source).load().migrate();
         var jdbc = new JdbcTemplate(source);
         jdbc.update("INSERT INTO meeting(id, room_name, subject, scheduled_start_time, scheduled_end_time, status, created_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'RUNNING', CURRENT_TIMESTAMP)", java.util.UUID.randomUUID().toString(), "running-guard-test", "guard test");
         var repository = new AiProviderSettingsRepository(jdbc, new AdminAuditMapper(source));
         for (String provider : java.util.List.of("asr", "minutes", "service-plan")) {
-            assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> repository.upsert(provider, "test-key", "value", null));
+            repository.upsert(provider, "test-key", "value", null);
+            assertEquals("value", repository.findProvider(provider).get("test-key"));
         }
         repository.clear("asr", null);
         assertTrue(repository.findProvider("asr").isEmpty());
@@ -96,20 +97,17 @@ class AiProviderSettingsPersistenceTest {
         jdbc.execute("ALTER TABLE admin_ai_provider_setting DROP CONSTRAINT reject_minutes_test");
     }
 
-    @Test void databaseLockClosesRaceWithMeetingStartingDuringSettingsWrite() {
+    @Test void serviceSaveSucceedsWhileMeetingIsRunning() {
         var source = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
         Flyway.configure().dataSource(source).load().migrate();
         var jdbc = new JdbcTemplate(source);
         jdbc.update("DELETE FROM meeting WHERE status = 'RUNNING'");
         jdbc.update("INSERT INTO meeting(id, room_name, subject, scheduled_start_time, scheduled_end_time, status, created_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'RUNNING', CURRENT_TIMESTAMP)", java.util.UUID.randomUUID().toString(), "race-guard-test", "guard test");
         var repository = new AiProviderSettingsRepository(jdbc, new AdminAuditMapper(source));
-        assertThrows(org.springframework.web.server.ResponseStatusException.class, () -> new TransactionTemplate(new org.springframework.jdbc.datasource.DataSourceTransactionManager(source))
-                .execute(status -> {
-                    repository.lockMeetingTableForSettingsChange();
-                    if (repository.hasRunningMeeting()) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT);
-                    repository.upsert("asr", "apiKey", "must-not-write", null);
-                    return null;
-                }));
-        assertTrue(repository.findProvider("asr").isEmpty());
+        var service = new AiProviderSettingsService(repository, new AiProviderSettingsProperties());
+        new TransactionTemplate(new org.springframework.jdbc.datasource.DataSourceTransactionManager(source))
+                .executeWithoutResult(status -> service.saveAsrOverride(
+                        new com.jitsimeet.api.admin.dto.AsrSettingsUpdate("key", "workspace-live", "asr-model")));
+        assertEquals("workspace-live", repository.findProvider("asr").get("workspaceId"));
     }
 }

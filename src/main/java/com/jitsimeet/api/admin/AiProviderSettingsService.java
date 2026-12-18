@@ -61,7 +61,6 @@ public class AiProviderSettingsService {
 
     @Transactional
     public void saveServicePlanOverride(ServicePlanSettingsUpdate request) {
-        ensureNoRunningMeeting();
         if (request == null || request.plan() == null) throw bad();
         String plan = request.plan().trim().toUpperCase(java.util.Locale.ROOT);
         if (!plan.equals("BAILIAN") && !plan.equals("MEETING_MANAGEMENT")) throw bad();
@@ -78,11 +77,10 @@ public class AiProviderSettingsService {
     }
 
     @Transactional
-    public void clearServicePlanOverride() { ensureNoRunningMeeting(); repository.clear("service-plan", actorId()); }
+    public void clearServicePlanOverride() { repository.clear("service-plan", actorId()); }
 
     @Transactional
     public void saveUnifiedSettings(UnifiedAiSettingsUpdate request) {
-        ensureNoRunningMeeting();
         if (request == null || request.plan() == null) throw bad();
 
         String plan = request.plan().trim().toUpperCase(java.util.Locale.ROOT);
@@ -130,13 +128,6 @@ public class AiProviderSettingsService {
         if ((input == null || input.isBlank()) && current.containsKey(key)) current.put(key, "\u0000preserve");
     }
 
-    private void ensureNoRunningMeeting() {
-        repository.lockMeetingTableForSettingsChange();
-        if (repository.hasRunningMeeting()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Cannot change AI settings while a video meeting is running");
-        }
-    }
-
     public InternalAsrConfig getInternalAsrConfig() {
         Map<String, String> asr = values("asr");
         EffectiveServicePlan servicePlan = getEffectiveServicePlan();
@@ -162,7 +153,6 @@ public class AiProviderSettingsService {
 
     @Transactional
     public void saveAsrOverride(AsrSettingsUpdate request) {
-        ensureNoRunningMeeting();
         if (request == null) throw bad();
         Map<String, String> current = values("asr");
         String key = preserveBlank(request.apiKey(), current, "apiKey", defaults.getAsrApiKey());
@@ -179,7 +169,6 @@ public class AiProviderSettingsService {
 
     @Transactional
     public void saveMinutesOverride(MinutesSettingsUpdate request) {
-        ensureNoRunningMeeting();
         if (request == null) throw bad();
         Map<String, String> current = values("minutes");
         String key = preserveBlank(request.apiKey(), current, "apiKey", defaults.getMinutesApiKey());
@@ -194,9 +183,9 @@ public class AiProviderSettingsService {
     }
 
     @Transactional
-    public void clearAsrOverride() { ensureNoRunningMeeting(); repository.clear("asr", actorId()); }
+    public void clearAsrOverride() { repository.clear("asr", actorId()); }
     @Transactional
-    public void clearMinutesOverride() { ensureNoRunningMeeting(); repository.clear("minutes", actorId()); }
+    public void clearMinutesOverride() { repository.clear("minutes", actorId()); }
 
     private void save(String provider, String key, String value, UUID actor) {
         repository.upsert(provider, key, value, actor);

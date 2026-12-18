@@ -138,8 +138,6 @@ class AiProviderSettingsContractTest {
                 "asrWebSocketUrl", "wss://asr.example.test/v1/asr/stream/direct",
                 "summaryUrl", "http://ai.example.test/v1/ai/summary",
                 "minutesUrl", "http://ai.example.test/v1/ai/minutes"));
-        when(repository.hasRunningMeeting()).thenReturn(false);
-        when(repository.hasRunningMeeting()).thenReturn(false);
         var service = new AiProviderSettingsService(repository, new AiProviderSettingsProperties());
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 new UserProfileResponse(UUID.randomUUID(), "admin", "Admin", "管理员", UserStatus.APPROVED, UserRole.ADMIN, Instant.now()), null));
@@ -167,8 +165,6 @@ class AiProviderSettingsContractTest {
     void servicePlanRejectsInvalidEndpointsBeforeAnyWrites() {
         var repository = mock(AiProviderSettingsRepository.class);
         when(repository.findProvider("service-plan")).thenReturn(java.util.Map.of());
-        when(repository.hasRunningMeeting()).thenReturn(false);
-        when(repository.hasRunningMeeting()).thenReturn(false);
         var service = new AiProviderSettingsService(repository, new AiProviderSettingsProperties());
         var mvc = MockMvcBuilders.standaloneSetup(new AdminAiSettingsController(service)).build();
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
@@ -183,30 +179,28 @@ class AiProviderSettingsContractTest {
     }
 
     @Test
-    void servicePlanUpdateAndClearAreRejectedWhileAnyVideoMeetingIsRunning() throws Exception {
+    void servicePlanUpdateAndClearSucceedWhileAnyVideoMeetingIsRunning() throws Exception {
         var repository = mock(AiProviderSettingsRepository.class);
         when(repository.findProvider("service-plan")).thenReturn(java.util.Map.of());
-        when(repository.hasRunningMeeting()).thenReturn(true);
         var service = new AiProviderSettingsService(repository, new AiProviderSettingsProperties());
         var mvc = MockMvcBuilders.standaloneSetup(new AdminAiSettingsController(service)).build();
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 new UserProfileResponse(UUID.randomUUID(), "admin", "Admin", "管理员", UserStatus.APPROVED, UserRole.ADMIN, Instant.now()), null));
         try {
             mvc.perform(put("/admin/system/ai-settings/service-plan").contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"plan\":\"BAILIAN\"}"))
-                    .andExpect(status().isConflict());
+                            .content("{\"plan\":\"MEETING_MANAGEMENT\",\"asrWebSocketUrl\":\"wss://asr.example.test/v1/asr/stream/direct\",\"summaryUrl\":\"http://ai.example.test/v1/ai/summary\",\"minutesUrl\":\"http://ai.example.test/v1/ai/minutes\"}"))
+                    .andExpect(status().isNoContent());
             mvc.perform(delete("/admin/system/ai-settings/service-plan"))
-                    .andExpect(status().isConflict());
+                    .andExpect(status().isNoContent());
         } finally { SecurityContextHolder.clearContext(); }
-        verify(repository, never()).upsert(eq("service-plan"), anyString(), anyString(), any());
-        verify(repository, never()).clear(eq("service-plan"), any());
+        verify(repository).upsert(eq("service-plan"), eq("plan"), eq("MEETING_MANAGEMENT"), any(UUID.class));
+        verify(repository).clear(eq("service-plan"), any(UUID.class));
     }
 
     @Test
     void unifiedAiSettingsEndpointAcceptsCombinedRequestAndKeepsSecretsOutOfResponse() throws Exception {
         var repository = mock(AiProviderSettingsRepository.class);
         when(repository.findProvider(anyString())).thenReturn(java.util.Map.of());
-        when(repository.hasRunningMeeting()).thenReturn(false);
         var service = new AiProviderSettingsService(repository, new AiProviderSettingsProperties());
         var mvc = MockMvcBuilders.standaloneSetup(new AdminAiSettingsController(service)).build();
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
@@ -223,9 +217,9 @@ class AiProviderSettingsContractTest {
     }
 
     @Test
-    void everyAiSettingsWriteIsRejectedWhileAnyMeetingRuns() throws Exception {
+    void everyAiSettingsWriteSucceedsWhileAnyMeetingRuns() throws Exception {
         var repository = mock(AiProviderSettingsRepository.class);
-        when(repository.hasRunningMeeting()).thenReturn(true);
+        when(repository.findProvider(anyString())).thenReturn(java.util.Map.of());
         var service = new AiProviderSettingsService(repository, new AiProviderSettingsProperties());
         var mvc = MockMvcBuilders.standaloneSetup(new AdminAiSettingsController(service)).build();
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
@@ -233,18 +227,19 @@ class AiProviderSettingsContractTest {
         try {
             mvc.perform(put("/admin/system/ai-settings/unified").contentType(MediaType.APPLICATION_JSON)
                             .content("{\"plan\":\"BAILIAN\",\"asrWorkspaceId\":\"ws-1\",\"asrModel\":\"asr-model\",\"minutesEndpoint\":\"https://example.test/chat\",\"minutesModel\":\"qwen-model\"}"))
-                    .andExpect(status().isConflict());
+                    .andExpect(status().isNoContent());
             mvc.perform(put("/admin/system/ai-settings/asr").contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"workspaceId\":\"ws-1\",\"model\":\"asr-model\"}"))
-                    .andExpect(status().isConflict());
+                            .content("{\"apiKey\":\"asr-key\",\"workspaceId\":\"ws-1\",\"model\":\"asr-model\"}"))
+                    .andExpect(status().isNoContent());
             mvc.perform(put("/admin/system/ai-settings/minutes").contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"endpoint\":\"https://example.test/chat\",\"model\":\"qwen-model\"}"))
-                    .andExpect(status().isConflict());
-            mvc.perform(delete("/admin/system/ai-settings/asr")).andExpect(status().isConflict());
-            mvc.perform(delete("/admin/system/ai-settings/minutes")).andExpect(status().isConflict());
+                            .content("{\"apiKey\":\"minutes-key\",\"endpoint\":\"https://example.test/chat\",\"model\":\"qwen-model\"}"))
+                    .andExpect(status().isNoContent());
+            mvc.perform(delete("/admin/system/ai-settings/asr")).andExpect(status().isNoContent());
+            mvc.perform(delete("/admin/system/ai-settings/minutes")).andExpect(status().isNoContent());
         } finally { SecurityContextHolder.clearContext(); }
-        verify(repository, never()).upsert(anyString(), anyString(), anyString(), any());
-        verify(repository, never()).clear(anyString(), any());
+        verify(repository, atLeastOnce()).upsert(anyString(), anyString(), anyString(), any());
+        verify(repository).clear(eq("asr"), any());
+        verify(repository).clear(eq("minutes"), any());
     }
 
     @Test
@@ -253,7 +248,6 @@ class AiProviderSettingsContractTest {
         when(repository.findProvider("asr")).thenReturn(java.util.Map.of("apiKey", "old-asr", "workspaceId", "old-ws", "model", "old-asr-model"));
         when(repository.findProvider("minutes")).thenReturn(java.util.Map.of("apiKey", "old-minutes", "endpoint", "https://old.example.test/chat", "model", "old-minutes-model"));
         when(repository.findProvider("service-plan")).thenReturn(java.util.Map.of("plan", "BAILIAN"));
-        when(repository.hasRunningMeeting()).thenReturn(false);
         var service = new AiProviderSettingsService(repository, new AiProviderSettingsProperties());
         service.saveUnifiedSettings(new UnifiedAiSettingsUpdate("BAILIAN", " ", "new-ws", "new-asr-model",
                 "", "https://new.example.test/chat", "new-minutes-model", null, null, null));
@@ -276,7 +270,6 @@ class AiProviderSettingsContractTest {
         when(repository.findProvider("minutes")).thenReturn(java.util.Map.of(
                 "apiKey", "saved-minutes", "endpoint", "https://minutes.example.test/chat", "model", "summary-model"));
         when(repository.findProvider("service-plan")).thenReturn(java.util.Map.of("plan", "BAILIAN"));
-        when(repository.hasRunningMeeting()).thenReturn(false);
         var defaults = new AiProviderSettingsProperties();
         defaults.setAsrEnabled(true);
         defaults.setMinutesEnabled(true);

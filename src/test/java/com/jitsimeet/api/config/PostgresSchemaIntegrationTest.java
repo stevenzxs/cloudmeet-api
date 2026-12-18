@@ -54,8 +54,10 @@ class PostgresSchemaIntegrationTest {
         assertTrue(indexes.contains("idx_meeting_visible_time"));
         Set<String> flywayVersions = jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success = TRUE", String.class)
             .stream().collect(Collectors.toSet());
-        assertEquals(Set.of("1", "2", "3", "4", "5", "6", "8", "9", "10", "11", "12", "13", "14"), flywayVersions,
-            "migration versions must include transcript storage, disclosure, scheduler state, admin AI settings, finalized meeting minutes, and running-meeting AI guards");
+        assertEquals(Set.of("1", "2", "3", "4", "5", "6", "8", "9", "10", "11", "12", "13", "14", "15"), flywayVersions,
+            "migration versions must include transcript storage, disclosure, scheduler state, admin AI settings, finalized meeting minutes, and AI guard removal");
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM pg_trigger WHERE tgname = 'guard_service_plan_update_during_running_meeting'", Integer.class),
+            "running-meeting AI settings trigger must be removed by V15");
         Set<String> minutesColumns = jdbc.queryForList(
             "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'meeting_minutes'",
             String.class).stream().collect(Collectors.toSet());
