@@ -66,6 +66,8 @@ app:
       bailian-api-key: ${BAILIAN_API_KEY:}
       bailian-endpoint: ${BAILIAN_MINUTES_ENDPOINT:https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions}
       bailian-model: ${BAILIAN_MINUTES_MODEL:qwen3.7-flash}
+      request-timeout-seconds: ${MEETING_MINUTES_TIMEOUT_SECONDS:120}
+      enable-thinking: ${MEETING_MINUTES_ENABLE_THINKING:false}
       scheduler-enabled: ${MEETING_MINUTES_SCHEDULER_ENABLED:true}
       finalizer-enabled: ${MEETING_MINUTES_FINALIZER_ENABLED:true}
       interval-ms: ${MEETING_MINUTES_INTERVAL_MS:60000}

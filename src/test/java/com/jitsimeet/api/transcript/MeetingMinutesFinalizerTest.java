@@ -23,6 +23,25 @@ class MeetingMinutesFinalizerTest {
     }
 
     @Test
+    void preservesBailianProviderErrorCodeOnFailure() {
+        var jdbc = mock(JdbcTemplate.class);
+        var provider = mock(MinutesProvider.class);
+        when(provider.isAvailable()).thenReturn(true);
+        when(jdbc.queryForList(contains("UPDATE meeting_minutes SET status = 'FINALIZING'"), eq(String.class), eq("meeting-a")))
+                .thenReturn(List.of("1"));
+        when(jdbc.queryForList(contains("SELECT text_body FROM meeting_transcript_segment"), eq(String.class), eq("meeting-a")))
+                .thenReturn(List.of("hello"));
+        when(jdbc.queryForObject(contains("SELECT room_name FROM meeting"), eq(String.class), eq("meeting-a")))
+                .thenReturn("402434255");
+        when(provider.generateFinal("hello", "402434255"))
+                .thenThrow(new BailianMinutesClient.ProviderException("HTTP_TIMEOUT"));
+
+        new MeetingMinutesFinalizer(jdbc, provider, true).finalizeMeeting("meeting-a");
+
+        verify(jdbc).update(contains("last_error_code=?"), eq("HTTP_TIMEOUT"), eq("meeting-a"), eq(1L));
+    }
+
+    @Test
     void backfillFinalizesEachEndedMeetingMissingFormalMinutes() {
         var jdbc = mock(JdbcTemplate.class);
         var provider = mock(MinutesProvider.class);

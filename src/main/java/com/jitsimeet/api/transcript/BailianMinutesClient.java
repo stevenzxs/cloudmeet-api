@@ -18,6 +18,8 @@ public final class BailianMinutesClient implements MinutesProvider {
     private final HttpClient http;
     private final ObjectMapper json = new ObjectMapper();
     private final java.util.function.Supplier<com.jitsimeet.api.admin.AiProviderSettingsService.EffectiveMinutes> effectiveSettings;
+    private final Duration requestTimeout;
+    private final boolean enableThinking;
 
     public BailianMinutesClient(boolean enabled, String apiKey, String endpoint, String model) {
         this(enabled, apiKey, endpoint, model,
@@ -25,8 +27,20 @@ public final class BailianMinutesClient implements MinutesProvider {
     }
 
     public BailianMinutesClient(java.util.function.Supplier<com.jitsimeet.api.admin.AiProviderSettingsService.EffectiveMinutes> settings) {
+        this(settings, Duration.ofSeconds(120), false);
+    }
+
+    public BailianMinutesClient(java.util.function.Supplier<com.jitsimeet.api.admin.AiProviderSettingsService.EffectiveMinutes> settings,
+                                Duration requestTimeout, boolean enableThinking) {
+        this(settings, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build(), requestTimeout, enableThinking);
+    }
+
+    BailianMinutesClient(java.util.function.Supplier<com.jitsimeet.api.admin.AiProviderSettingsService.EffectiveMinutes> settings,
+                         HttpClient http, Duration requestTimeout, boolean enableThinking) {
         this.enabled = false; this.apiKey = ""; this.endpoint = URI.create("https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions");
-        this.model = ""; this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build(); this.effectiveSettings = settings;
+        this.model = ""; this.http = http; this.effectiveSettings = settings;
+        this.requestTimeout = requestTimeout;
+        this.enableThinking = enableThinking;
     }
 
     BailianMinutesClient(boolean enabled, String apiKey, String endpoint, String model, HttpClient http) {
@@ -37,6 +51,17 @@ public final class BailianMinutesClient implements MinutesProvider {
         this.model = model == null || model.isBlank() ? "qwen3.7-flash" : model;
         this.http = http;
         this.effectiveSettings = null;
+        this.requestTimeout = Duration.ofSeconds(120);
+        this.enableThinking = false;
+    }
+
+    private String requestBody(String model, String systemPrompt, String userPrompt) throws Exception {
+        var payload = new java.util.HashMap<String, Object>(Map.of("model", model, "temperature", 0.2,
+                "response_format", Map.of("type", "json_object"), "messages", new Object[]{
+                        Map.of("role", "system", "content", systemPrompt),
+                        Map.of("role", "user", "content", userPrompt)}));
+        if (!enableThinking) payload.put("enable_thinking", false);
+        return json.writeValueAsString(payload);
     }
 
     public boolean isAvailable() {
@@ -60,11 +85,8 @@ public final class BailianMinutesClient implements MinutesProvider {
             String selectedModel = current == null ? model : current.model();
             String selectedKey = current == null ? apiKey : current.apiKey();
             URI selectedEndpoint = current == null ? endpoint : URI.create(current.endpoint());
-            String body = json.writeValueAsString(Map.of("model", selectedModel, "temperature", 0.2,
-                    "response_format", Map.of("type", "json_object"), "messages", new Object[]{
-                            Map.of("role", "system", "content", "你是严谨的会议纪要助手。仅依据提供的材料。"),
-                            Map.of("role", "user", "content", instructions)}));
-            HttpRequest request = HttpRequest.newBuilder(selectedEndpoint).timeout(Duration.ofSeconds(30))
+            String body = requestBody(selectedModel, "你是严谨的会议纪要助手。仅依据提供的材料。", instructions);
+            HttpRequest request = HttpRequest.newBuilder(selectedEndpoint).timeout(requestTimeout)
                     .header("Authorization", "Bearer " + selectedKey).header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(body)).build();
             HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
@@ -83,7 +105,11 @@ public final class BailianMinutesClient implements MinutesProvider {
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new ProviderException("INTERRUPTED");
+        } catch (java.net.http.HttpTimeoutException error) {
+            throw new ProviderException("HTTP_TIMEOUT");
         } catch (Exception error) {
+            org.slf4j.LoggerFactory.getLogger(BailianMinutesClient.class)
+                    .warn("Bailian summary request failed ({})", error.getClass().getSimpleName());
             throw new ProviderException("PROVIDER_ERROR");
         }
     }
@@ -102,11 +128,8 @@ public final class BailianMinutesClient implements MinutesProvider {
             String selectedModel = current == null ? model : current.model();
             String selectedKey = current == null ? apiKey : current.apiKey();
             URI selectedEndpoint = current == null ? endpoint : URI.create(current.endpoint());
-            String body = json.writeValueAsString(Map.of("model", selectedModel, "temperature", 0.2,
-                    "response_format", Map.of("type", "json_object"), "messages", new Object[]{
-                            Map.of("role", "system", "content", "你是严谨的会议纪要助手。仅依据提供的转写内容。"),
-                            Map.of("role", "user", "content", prompt)}));
-            HttpRequest request = HttpRequest.newBuilder(selectedEndpoint).timeout(Duration.ofSeconds(45))
+            String body = requestBody(selectedModel, "你是严谨的会议纪要助手。仅依据提供的转写内容。", prompt);
+            HttpRequest request = HttpRequest.newBuilder(selectedEndpoint).timeout(requestTimeout)
                     .header("Authorization", "Bearer " + selectedKey).header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(body)).build();
             HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
@@ -124,7 +147,11 @@ public final class BailianMinutesClient implements MinutesProvider {
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new ProviderException("INTERRUPTED");
+        } catch (java.net.http.HttpTimeoutException error) {
+            throw new ProviderException("HTTP_TIMEOUT");
         } catch (Exception error) {
+            org.slf4j.LoggerFactory.getLogger(BailianMinutesClient.class)
+                    .warn("Bailian final minutes request failed ({})", error.getClass().getSimpleName());
             throw new ProviderException("PROVIDER_ERROR");
         }
     }

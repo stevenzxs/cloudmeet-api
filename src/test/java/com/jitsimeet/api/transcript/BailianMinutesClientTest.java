@@ -62,6 +62,43 @@ class BailianMinutesClientTest {
     }
 
     @Test
+    void disablesThinkingByDefaultAndMapsTimeoutToSafeCode() throws Exception {
+        HttpClient http = mock(HttpClient.class);
+        @SuppressWarnings("unchecked") HttpResponse<String> response = mock(HttpResponse.class);
+        when(response.statusCode()).thenReturn(200);
+        when(response.body()).thenReturn("{\"choices\":[{\"message\":{\"content\":\"{\\\"summary\\\":\\\"Ok\\\",\\\"todos\\\":[]}\"}}]}");
+        when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(response);
+
+        var client = new BailianMinutesClient(() -> new com.jitsimeet.api.admin.AiProviderSettingsService.EffectiveMinutes(
+                true, "test-secret", "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", "qwen3.7-flash", "test"),
+                http, java.time.Duration.ofSeconds(120), false);
+        client.summarize("transcript", "");
+        var captor = org.mockito.ArgumentCaptor.forClass(HttpRequest.class);
+        org.mockito.Mockito.verify(http).send(captor.capture(), any(HttpResponse.BodyHandler.class));
+        var chunks = new java.util.ArrayList<byte[]>();
+        captor.getValue().bodyPublisher().orElseThrow().subscribe(new java.util.concurrent.Flow.Subscriber<>() {
+            @Override public void onSubscribe(java.util.concurrent.Flow.Subscription subscription) { subscription.request(Long.MAX_VALUE); }
+            @Override public void onNext(java.nio.ByteBuffer item) {
+                byte[] bytes = new byte[item.remaining()];
+                item.get(bytes);
+                chunks.add(bytes);
+            }
+            @Override public void onError(Throwable throwable) { }
+            @Override public void onComplete() { }
+        });
+        String body = chunks.stream().map(bytes -> new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
+                .collect(java.util.stream.Collectors.joining());
+        assertTrue(body.contains("\"enable_thinking\":false"), body);
+        assertEquals(java.time.Duration.ofSeconds(120), captor.getValue().timeout().orElseThrow());
+
+        when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenThrow(new java.net.http.HttpTimeoutException("request timed out"));
+        var error = assertThrows(BailianMinutesClient.ProviderException.class,
+                () -> client.generateFinal("transcript", "123"));
+        assertEquals("HTTP_TIMEOUT", error.code());
+    }
+
+    @Test
     void generatesFinalMinutesAndMapsStructuredFields() throws Exception {
         HttpClient http = mock(HttpClient.class);
         @SuppressWarnings("unchecked") HttpResponse<String> response = mock(HttpResponse.class);

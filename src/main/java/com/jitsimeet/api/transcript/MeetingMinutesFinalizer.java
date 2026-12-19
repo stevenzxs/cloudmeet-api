@@ -88,7 +88,9 @@ public class MeetingMinutesFinalizer {
                     WHERE meeting_id = ? AND processing_generation = ? AND status = 'FINALIZING'""",
                     content, Timestamp.from(Instant.now()), meetingId, generation);
         } catch (Exception error) {
-            String code = error instanceof IndependentAiClient.ProviderException providerError ? providerError.code() : "FINALIZE_FAILED";
+            String code = error instanceof IndependentAiClient.ProviderException providerError ? providerError.code()
+                    : error instanceof BailianMinutesClient.ProviderException bailianError ? bailianError.code()
+                    : "FINALIZE_FAILED";
             fail(meetingId, generation, code);
             log.warn("Final meeting minutes failed: {} ({})", code, error.getClass().getSimpleName());
         }

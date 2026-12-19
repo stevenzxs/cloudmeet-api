@@ -16,14 +16,16 @@ public class MinutesProviderConfiguration {
 
     @Bean
     BailianMinutesClient bailianMinutesClient(
-            @Value("${app.transcript.minutes.bailian-enabled:false}") boolean enabled,
+            @Value("${app.transcript.minutes.bailian-enabled:true}") boolean enabled,
             @Value("${app.transcript.minutes.bailian-api-key:}") String apiKey,
             @Value("${app.transcript.minutes.bailian-endpoint:https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions}") String endpoint,
             @Value("${app.transcript.minutes.bailian-model:qwen3.7-flash}") String model,
+            @Value("${app.transcript.minutes.request-timeout-seconds:120}") long timeoutSeconds,
+            @Value("${app.transcript.minutes.enable-thinking:false}") boolean enableThinking,
             com.jitsimeet.api.admin.AiProviderSettingsService settings) {
         return new BailianMinutesClient(() -> {
             return settings.getEffectiveMinutes(enabled, apiKey, endpoint, model);
-        });
+        }, java.time.Duration.ofSeconds(timeoutSeconds), enableThinking);
     }
 
 }
