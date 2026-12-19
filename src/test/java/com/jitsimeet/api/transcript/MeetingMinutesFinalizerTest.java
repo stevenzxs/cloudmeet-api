@@ -42,6 +42,19 @@ class MeetingMinutesFinalizerTest {
     }
 
     @Test
+    void finalizeClaimAllowsRetryingPreviouslyFailedMeetings() {
+        var jdbc = mock(JdbcTemplate.class);
+        var provider = mock(MinutesProvider.class);
+        when(provider.isAvailable()).thenReturn(true);
+        when(jdbc.queryForList(contains("UPDATE meeting_minutes SET status = 'FINALIZING'"), eq(String.class), eq("meeting-failed")))
+                .thenReturn(List.of());
+
+        new MeetingMinutesFinalizer(jdbc, provider, true).finalizeMeeting("meeting-failed");
+
+        verify(jdbc).queryForList(contains("status IN ('IDLE', 'FAILED')"), eq(String.class), eq("meeting-failed"));
+    }
+
+    @Test
     void backfillFinalizesEachEndedMeetingMissingFormalMinutes() {
         var jdbc = mock(JdbcTemplate.class);
         var provider = mock(MinutesProvider.class);

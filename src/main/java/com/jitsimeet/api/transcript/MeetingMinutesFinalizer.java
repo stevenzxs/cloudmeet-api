@@ -56,7 +56,7 @@ public class MeetingMinutesFinalizer {
         List<String> claims = jdbc.queryForList("""
                 UPDATE meeting_minutes SET status = 'FINALIZING', processing = TRUE, processing_at = CURRENT_TIMESTAMP,
                   processing_generation = processing_generation + 1
-                WHERE meeting_id = ? AND disclosed_at IS NOT NULL AND status = 'IDLE'
+                WHERE meeting_id = ? AND disclosed_at IS NOT NULL AND status IN ('IDLE', 'FAILED')
                   AND NOT EXISTS (SELECT 1 FROM meeting_minutes_final f WHERE f.meeting_id = meeting_minutes.meeting_id)
                   AND (processing_at IS NULL OR processing_at < CURRENT_TIMESTAMP - INTERVAL '2 minutes')
                 RETURNING CAST(processing_generation AS VARCHAR)
