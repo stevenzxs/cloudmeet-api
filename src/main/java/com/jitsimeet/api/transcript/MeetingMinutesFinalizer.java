@@ -23,6 +23,34 @@ public class MeetingMinutesFinalizer {
         this.jdbc = jdbc; this.provider = provider; this.enabled = enabled;
     }
 
+    /**
+     * Retries recently ended meetings whose formal minutes were never generated
+     * (e.g. feature was disabled at meeting end, restart, or transient LLM error).
+     */
+    @org.springframework.scheduling.annotation.Scheduled(
+            fixedDelayString = "${app.transcript.minutes.backfill-interval-ms:300000}",
+            initialDelayString = "${app.transcript.minutes.backfill-initial-delay-ms:30000}")
+    public void backfillMissingFinalMinutes() {
+        if (!enabled || !provider.isAvailable()) return;
+        List<String> candidates = jdbc.queryForList("""
+                SELECT mm.meeting_id FROM meeting_minutes mm
+                JOIN meeting m ON m.id = mm.meeting_id
+                WHERE m.status = 'ENDED' AND m.ended_at > CURRENT_TIMESTAMP - INTERVAL '7 days'
+                  AND mm.disclosed_at IS NOT NULL AND mm.status IN ('IDLE', 'FAILED')
+                  AND (mm.processing_at IS NULL OR mm.processing_at < CURRENT_TIMESTAMP - INTERVAL '5 minutes')
+                  AND NOT EXISTS (SELECT 1 FROM meeting_minutes_final f WHERE f.meeting_id = mm.meeting_id)
+                  AND EXISTS (SELECT 1 FROM meeting_transcript_segment s WHERE s.meeting_id = mm.meeting_id)
+                ORDER BY m.ended_at DESC LIMIT 5
+                """, String.class);
+        for (String meetingId : candidates) {
+            try {
+                finalizeMeeting(meetingId);
+            } catch (Exception error) {
+                log.warn("Backfill final minutes failed for meeting {} ({})", meetingId, error.getClass().getSimpleName());
+            }
+        }
+    }
+
     public void finalizeMeeting(String meetingId) {
         if (!enabled || !provider.isAvailable()) return;
         List<String> claims = jdbc.queryForList("""
