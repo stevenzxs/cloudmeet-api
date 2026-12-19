@@ -77,14 +77,14 @@ class TranscriptIngestServiceTest {
     @Test
     void insertsFinalTranscriptIdempotentlyWithoutReturningText() {
         when(meetings.findByRoomName("123456789")).thenReturn(Optional.of(meeting(Meeting.STATUS_RUNNING)));
-        when(jdbc.update(anyString(), any(), any(), any(), any(), any(), any(), any())).thenReturn(1);
+        when(jdbc.update(anyString(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(1);
 
         var result = service.ingest("service-secret", request());
 
         assertTrue(result.accepted());
         verify(jdbc).update(contains("ON CONFLICT"), anyString(), eq("room-session-id"),
                 eq("upstream-message-id"), eq(java.sql.Timestamp.from(Instant.parse("2026-12-09T10:00:00Z"))),
-                eq("123456789"), eq("hello"), eq("speaker-1"), any(java.sql.Timestamp.class));
+                eq("123456789"), eq("hello"), eq("speaker-1"), eq("Administrator"), any(java.sql.Timestamp.class));
     }
 
     @Test
@@ -97,7 +97,7 @@ class TranscriptIngestServiceTest {
 
     private TranscriptIngestRequest request() {
         return new TranscriptIngestRequest("123456789", "room-session-id", "upstream-message-id",
-                Instant.parse("2026-12-09T10:00:00Z"), "hello", "speaker-1");
+                Instant.parse("2026-12-09T10:00:00Z"), "hello", "speaker-1", "Administrator");
     }
 
     private Meeting meeting(String status) {

@@ -28,6 +28,24 @@ class IndependentAiClientTest {
             assertNull(authorization.get());
         } finally { IndependentAiClient.setCurrentMeetingId(null); server.stop(0); }
     }
+    @Test void resolvesEndpointsFromEffectiveServicePlanWhenEnvUrlsAreBlank() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/ai/summary", exchange -> {
+            byte[] response = "{\"code\":0,\"summary\":\"动态摘要\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, response.length); exchange.getResponseBody().write(response); exchange.close();
+        });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            var plan = new com.jitsimeet.api.admin.AiProviderSettingsService.EffectiveServicePlan(
+                    "MEETING_MANAGEMENT", "", base + "/v1/ai/summary", base + "/v1/ai/minutes", "admin");
+            IndependentAiClient client = new IndependentAiClient("", "", 5, () -> plan);
+            assertTrue(client.isAvailable());
+            IndependentAiClient.setCurrentMeetingId("575076104");
+            assertEquals("动态摘要", client.summarize("新增转写", ""));
+        } finally { IndependentAiClient.setCurrentMeetingId(null); server.stop(0); }
+    }
+
     @Test void rejectsMissingEndpointsWithoutInventingCredentials() {
         IndependentAiClient client = new IndependentAiClient("", "", 5);
         assertFalse(client.isAvailable());

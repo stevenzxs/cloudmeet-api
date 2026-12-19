@@ -31,10 +31,10 @@ public class MeetingMinutesService {
     public MinutesState read(String roomName, String hostKey) {
         Meeting meeting = authorize(roomName, hostKey, false);
         List<MinutesState> rows = jdbc.query("""
-                SELECT content, version, status, updated_at, last_error_code, disclosed_at
+                SELECT content, version, status, updated_at, last_error_code, disclosed_at, last_segment_at
                 FROM meeting_minutes WHERE meeting_id = ?
                 """, stateMapper(), meeting.getId());
-        return rows.isEmpty() ? new MinutesState("", 0, "PAUSED", null, null, null) : rows.get(0);
+        return rows.isEmpty() ? new MinutesState("", 0, "PAUSED", null, null, null, null) : rows.get(0);
     }
 
     public MinutesState setSummaryEnabled(String roomName, String hostKey, boolean enabled) {
@@ -60,6 +60,73 @@ public class MeetingMinutesService {
         return read(roomName, hostKey);
     }
 
+    public MinutesDownload downloadMarkdown(String roomName, String hostKey) {
+        return downloadMarkdown(roomName, hostKey, null);
+    }
+
+    public MinutesDownload downloadMarkdown(String roomName, String hostKey, com.jitsimeet.api.auth.UserAccount user) {
+        Meeting meeting = authorizeDownload(roomName, hostKey, user);
+        List<String> rows = jdbc.query("""
+                SELECT title, summary, decisions::text, risks::text, todos::text, created_at
+                FROM meeting_minutes_final WHERE meeting_id = ? ORDER BY created_at DESC LIMIT 1
+                """, (rs, row) -> {
+            String title = rs.getString("title");
+            String createdAt = rs.getObject("created_at", OffsetDateTime.class).toString();
+            StringBuilder md = new StringBuilder();
+            md.append("# ").append(heading(title, meeting)).append("\n\n")
+                    .append("- 会议号：").append(roomName).append("\n")
+                    .append("- 生成时间：").append(createdAt).append("\n\n")
+                    .append("## 会议纪要\n\n").append(rs.getString("summary")).append("\n\n");
+            appendList(md, "关键决议", rs.getString("decisions"));
+            appendList(md, "风险与关注", rs.getString("risks"));
+            appendTodos(md, rs.getString("todos"));
+            return md.toString();
+        }, meeting.getId());
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Minutes not generated");
+        return new MinutesDownload("meeting-minutes-" + roomName + ".md", rows.get(0));
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    private static String heading(String title, Meeting meeting) {
+        if (title != null && !title.isBlank()) return title.trim();
+        String subject = meeting.getSubject();
+        return subject == null || subject.isBlank() ? "会议纪要" : subject.trim();
+    }
+
+    private static void appendList(StringBuilder md, String heading, String jsonArray) {
+        try {
+            var items = JSON.readTree(jsonArray);
+            if (!items.isArray() || items.isEmpty()) return;
+            md.append("## ").append(heading).append("\n\n");
+            for (var item : items) {
+                if (!item.asText().isBlank()) md.append("- ").append(item.asText().replace('\n', ' ')).append("\n");
+            }
+            md.append("\n");
+        } catch (Exception ignored) { }
+    }
+
+    private static void appendTodos(StringBuilder md, String jsonArray) {
+        try {
+            var items = JSON.readTree(jsonArray);
+            if (!items.isArray() || items.isEmpty()) return;
+            md.append("## 待办事项\n\n");
+            for (var item : items) {
+                String text = item.isTextual() ? item.asText() : item.path("text").asText(item.path("content").asText(""));
+                if (text.isBlank()) continue;
+                String owner = item.path("owner").asText("");
+                String due = item.path("dueDate").asText(item.path("due").asText(""));
+                md.append("- [ ] ").append(text.replace('\n', ' '));
+                if (!owner.isBlank()) md.append("（负责人：").append(owner).append("）");
+                if (!due.isBlank()) md.append("（截止：").append(due).append("）");
+                md.append("\n");
+            }
+            md.append("\n");
+        } catch (Exception ignored) { }
+    }
+
+    public record MinutesDownload(String filename, String markdown) { }
+
     public void recordParticipantDisclosure(String roomName, String hostKey) {
         Meeting meeting = authorize(roomName, hostKey, true);
         jdbc.update("""
@@ -67,6 +134,17 @@ public class MeetingMinutesService {
                 VALUES (?, '', 0, 'PAUSED', ?, ?)
                 ON CONFLICT (meeting_id) DO UPDATE SET disclosed_at = COALESCE(meeting_minutes.disclosed_at, EXCLUDED.disclosed_at)
                 """, meeting.getId(), Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
+    }
+
+    private Meeting authorizeDownload(String roomName, String hostKey, com.jitsimeet.api.auth.UserAccount user) {
+        if (roomName == null || !roomName.matches("\\d{9}")) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        Meeting meeting = meetings.findByRoomName(roomName)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        boolean admin = user != null && user.getRole() == com.jitsimeet.api.auth.UserRole.ADMIN;
+        boolean creator = user != null && user.getId() != null
+                && user.getId().toString().equals(meeting.getCreatorId());
+        if (admin || creator) return meeting;
+        return authorize(roomName, hostKey, false);
     }
 
     private Meeting authorize(String roomName, String hostKey, boolean requireRunning) {
@@ -91,7 +169,8 @@ public class MeetingMinutesService {
 
     private RowMapper<MinutesState> stateMapper() {
         return (rs, row) -> new MinutesState(rs.getString("content"), rs.getLong("version"), rs.getString("status"),
-                instant(rs, "updated_at"), rs.getString("last_error_code"), instant(rs, "disclosed_at"));
+                instant(rs, "updated_at"), rs.getString("last_error_code"), instant(rs, "disclosed_at"),
+                instant(rs, "last_segment_at"));
     }
 
     private static Instant instant(java.sql.ResultSet rs, String column) throws java.sql.SQLException {
@@ -99,5 +178,10 @@ public class MeetingMinutesService {
         return value == null ? null : value.toInstant();
     }
 
-    public record MinutesState(String content, long version, String status, Instant updatedAt, String lastErrorCode, Instant disclosedAt) { }
+    public record MinutesState(String content, long version, String status, Instant updatedAt, String lastErrorCode,
+            Instant disclosedAt, Instant lastSegmentAt) {
+        public MinutesState(String content, long version, String status, Instant updatedAt, String lastErrorCode, Instant disclosedAt) {
+            this(content, version, status, updatedAt, lastErrorCode, disclosedAt, null);
+        }
+    }
 }

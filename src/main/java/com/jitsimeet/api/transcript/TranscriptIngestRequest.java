@@ -13,5 +13,10 @@ public record TranscriptIngestRequest(
         @NotBlank @Size(max = 128) String segmentId,
         @NotNull Instant timestamp,
         @NotBlank @Size(max = 20_000) String text,
-        @Size(max = 256) String speakerId) {
+        @Size(max = 256) String speakerId,
+        @Size(max = 256) String speakerName) {
+    public TranscriptIngestRequest(String roomName, String meetingInstanceId, String segmentId,
+                                   Instant timestamp, String text, String speakerId) {
+        this(roomName, meetingInstanceId, segmentId, timestamp, text, speakerId, null);
+    }
 }

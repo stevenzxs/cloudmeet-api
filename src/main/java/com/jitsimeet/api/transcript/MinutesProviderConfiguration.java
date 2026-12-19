@@ -6,14 +6,15 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration
 public class MinutesProviderConfiguration {
-    @Bean MinutesProvider selectedMinutesProvider(BailianMinutesClient bailian, IndependentAiClient independent,
+    @Bean
+    @org.springframework.context.annotation.Primary
+    MinutesProvider selectedMinutesProvider(BailianMinutesClient bailian, IndependentAiClient independent,
             com.jitsimeet.api.admin.AiProviderSettingsService settings,
             @Value("${app.transcript.minutes.service-plan:BAILIAN}") String defaultPlan) {
         return new DynamicMinutesProvider(bailian, independent, settings, defaultPlan);
     }
 
     @Bean
-    @org.springframework.context.annotation.Primary
     BailianMinutesClient bailianMinutesClient(
             @Value("${app.transcript.minutes.bailian-enabled:false}") boolean enabled,
             @Value("${app.transcript.minutes.bailian-api-key:}") String apiKey,

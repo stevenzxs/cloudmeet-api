@@ -106,9 +106,67 @@ class MeetingMinutesServiceTest {
         verifyNoInteractions(jdbc);
     }
 
+    @Test
+    void hostCanDownloadFinalMinutesMarkdown() {
+        authorize(Meeting.STATUS_ENDED);
+        when(jdbc.query(contains("meeting_minutes_final"), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(java.util.List.of("# 项目周会\n\n- 会议号：123456789\n\n## 会议纪要\n\n已完成联调。\n"));
+
+        var file = service.downloadMarkdown("123456789", "host-key");
+
+        assertEquals("meeting-minutes-123456789.md", file.filename());
+        assertTrue(file.markdown().contains("已完成联调"));
+    }
+
+    @Test
+    void downloadFailsWithConflictWhenFinalMinutesMissing() {
+        authorize(Meeting.STATUS_ENDED);
+        when(jdbc.query(contains("meeting_minutes_final"), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(java.util.List.of());
+
+        var error = assertThrows(ResponseStatusException.class,
+                () -> service.downloadMarkdown("123456789", "host-key"));
+        assertEquals(409, error.getStatusCode().value());
+    }
+
+    @Test
+    void downloadRejectsWrongHostKey() {
+        authorize(Meeting.STATUS_ENDED);
+
+        assertThrows(ResponseStatusException.class,
+                () -> service.downloadMarkdown("123456789", "wrong"));
+        verifyNoInteractions(jdbc);
+    }
+
+    @Test
+    void creatorAndAdminCanDownloadWithoutLocalHostKey() {
+        var account = new com.jitsimeet.api.auth.UserAccount();
+        var userId = java.util.UUID.randomUUID();
+        account.setId(userId);
+        account.setRole(com.jitsimeet.api.auth.UserRole.USER);
+        var creatorMeeting = new Meeting("123456789", "subject", null, null, "host-key", null,
+                Instant.now().minusSeconds(60), Instant.now().plusSeconds(600), Meeting.STATUS_ENDED);
+        creatorMeeting.end();
+        try {
+            var field = Meeting.class.getDeclaredField("creatorId");
+            field.setAccessible(true);
+            field.set(creatorMeeting, userId.toString());
+        } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
+        when(meetings.findByRoomName("123456789")).thenReturn(Optional.of(creatorMeeting));
+        when(jdbc.query(contains("meeting_minutes_final"), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(java.util.List.of("# 纪要"));
+
+        assertEquals("meeting-minutes-123456789.md", service.downloadMarkdown("123456789", null, account).filename());
+
+        account.setRole(com.jitsimeet.api.auth.UserRole.ADMIN);
+        account.setId(java.util.UUID.randomUUID());
+        assertEquals("meeting-minutes-123456789.md", service.downloadMarkdown("123456789", null, account).filename());
+    }
+
     private void authorize(String status) {
         var meeting = new Meeting("123456789", "subject", null, null, "host-key", null,
                 Instant.now().minusSeconds(60), Instant.now().plusSeconds(600), status);
+        if (Meeting.STATUS_ENDED.equals(status)) meeting.end();
         when(meetings.findByRoomName("123456789")).thenReturn(Optional.of(meeting));
         when(fence.isActive("123456789")).thenReturn(true);
     }

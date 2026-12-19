@@ -2,6 +2,8 @@ package com.jitsimeet.api.transcript;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jitsimeet.api.admin.AiProviderSettingsService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -22,22 +24,37 @@ public final class IndependentAiClient implements MinutesProvider {
     private final HttpClient http;
     private final ObjectMapper json = new ObjectMapper();
     private static final ThreadLocal<String> meetingIdContext = new ThreadLocal<>();
+    private final java.util.function.Supplier<AiProviderSettingsService.EffectiveServicePlan> planSettings;
 
+    @Autowired
     public IndependentAiClient(@Value("${app.transcript.minutes.independent-summary-url:}") String summaryUrl,
                                @Value("${app.transcript.minutes.independent-minutes-url:}") String minutesUrl,
-                               @Value("${app.transcript.minutes.independent-timeout-seconds:45}") int timeoutSeconds) {
+                               @Value("${app.transcript.minutes.independent-timeout-seconds:45}") int timeoutSeconds,
+                               AiProviderSettingsService settings) {
+        this(summaryUrl, minutesUrl, timeoutSeconds,
+                (java.util.function.Supplier<AiProviderSettingsService.EffectiveServicePlan>) settings::getEffectiveServicePlan);
+    }
+
+    public IndependentAiClient(String summaryUrl, String minutesUrl, int timeoutSeconds) {
+        this(summaryUrl, minutesUrl, timeoutSeconds,
+                (java.util.function.Supplier<AiProviderSettingsService.EffectiveServicePlan>) null);
+    }
+
+    IndependentAiClient(String summaryUrl, String minutesUrl, int timeoutSeconds,
+                        java.util.function.Supplier<AiProviderSettingsService.EffectiveServicePlan> planSettings) {
         this.summaryEndpoint = endpoint(summaryUrl, "summary");
         this.minutesEndpoint = endpoint(minutesUrl, "minutes");
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(Math.max(1, timeoutSeconds))).build();
+        this.planSettings = planSettings;
     }
 
-    @Override public boolean isAvailable() { return summaryEndpoint != null && minutesEndpoint != null; }
+    @Override public boolean isAvailable() { return summaryUri() != null && minutesUri() != null; }
     @Override public String summarize(String transcript, String currentMinutes) {
         if (transcript == null || transcript.isBlank()) throw new IllegalArgumentException("Transcript delta is required");
         long meetingId = requireNumericId(meetingIdContext.get());
         Map<String, Object> body = Map.of("text", transcript, "meetingId", meetingId, "windowIndex", 1,
                 "contextSummary", currentMinutes == null ? "" : currentMinutes, "promptVersion", "v1");
-        JsonNode response = post(summaryEndpoint, body);
+        JsonNode response = post(summaryUri(), body);
         String summary = response.path("summary").asText("").trim();
         if (!success(response) || summary.isEmpty()) throw new ProviderException("INVALID_RESPONSE");
         return summary;
@@ -47,7 +64,7 @@ public final class IndependentAiClient implements MinutesProvider {
         if (transcript == null || transcript.isBlank()) throw new ProviderException("EMPTY_TRANSCRIPT");
         if (transcript.length() > MAX_INPUT_CHARS) throw new ProviderException("INPUT_TOO_LARGE");
         long numericId = requireNumericId(meetingId);
-        JsonNode response = post(minutesEndpoint, Map.of("text", transcript, "meetingId", numericId,
+        JsonNode response = post(minutesUri(), Map.of("text", transcript, "meetingId", numericId,
                 "products", List.of("todos"), "promptVersion", "v1"));
         if (!success(response)) throw new ProviderException("PROVIDER_REJECTED");
         JsonNode data = response.path("minutes").isObject() ? response : response.has("data") ? response.path("data") : response;
@@ -98,6 +115,14 @@ public final class IndependentAiClient implements MinutesProvider {
         } catch (ProviderException error) { throw error; }
         catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new ProviderException("INTERRUPTED"); }
         catch (Exception error) { throw new ProviderException("PROVIDER_ERROR"); }
+    }
+    private URI summaryUri() {
+        URI dynamic = planSettings == null ? null : endpoint(planSettings.get().summaryUrl(), "summary");
+        return dynamic != null ? dynamic : summaryEndpoint;
+    }
+    private URI minutesUri() {
+        URI dynamic = planSettings == null ? null : endpoint(planSettings.get().minutesUrl(), "minutes");
+        return dynamic != null ? dynamic : minutesEndpoint;
     }
     private static boolean success(JsonNode node) { return node.path("code").asInt(-1) == 0; }
     private static String nullable(JsonNode node, String field) { return node.hasNonNull(field) ? node.path(field).asText() : null; }

@@ -30,6 +30,20 @@ public class MeetingMinutesController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.read(roomName, hostKey));
     }
 
+    @GetMapping("/download")
+    public ResponseEntity<String> download(
+            @PathVariable String roomName,
+            @RequestHeader(value = "X-Host-Key", required = false) String hostKey) {
+        var user = currentUser.requireApproved();
+        var file = service.downloadMarkdown(roomName, hostKey, user);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"" + file.filename() + "\"")
+                .contentType(new org.springframework.http.MediaType("text", "markdown", java.nio.charset.StandardCharsets.UTF_8))
+                .body(file.markdown());
+    }
+
     @PostMapping("/summary")
     public ResponseEntity<MeetingMinutesService.MinutesState> setSummaryEnabled(
             @PathVariable String roomName,

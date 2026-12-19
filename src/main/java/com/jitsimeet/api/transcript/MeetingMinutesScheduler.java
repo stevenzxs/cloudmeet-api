@@ -32,7 +32,11 @@ public class MeetingMinutesScheduler {
     public void scheduledRun() { runOnce(); }
 
     void runOnce() {
-        if (!enabled || !provider.isAvailable()) return;
+        if (!enabled) return;
+        if (!provider.isAvailable()) {
+            log.info("Meeting minutes scheduler skipped: selected minutes provider is not available");
+            return;
+        }
         List<String> candidates = jdbc.queryForList("""
                 SELECT m.room_name FROM meeting_minutes mm
                 JOIN meeting m ON m.id = mm.meeting_id
@@ -62,10 +66,7 @@ public class MeetingMinutesScheduler {
         if (claimedState.isEmpty()) return;
         MinutesInput state = claimedState.get(0);
         try {
-            if (provider instanceof IndependentAiClient) {
-                String externalId = jdbc.queryForObject("SELECT room_name FROM meeting WHERE id = ?", String.class, meetingId);
-                IndependentAiClient.setCurrentMeetingId(externalId);
-            }
+            provider.setMeetingId(roomName);
             List<TranscriptInput> segments = jdbc.query("""
                     WITH ordered AS (
                       SELECT occurred_at, segment_id, text_body,
@@ -100,6 +101,7 @@ public class MeetingMinutesScheduler {
             } else {
                 jdbc.update("INSERT INTO meeting_minutes_stage (meeting_id, version, summary) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
                         meetingId, state.version() + 1, updated);
+                log.info("Meeting minutes updated for room {} (version {})", roomName, state.version() + 1);
             }
         } catch (RuntimeException error) {
             provider.setMeetingId(null);

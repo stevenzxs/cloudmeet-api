@@ -40,11 +40,11 @@ public class TranscriptIngestService {
 
         jdbc.update("""
                 INSERT INTO meeting_transcript_segment
-                  (meeting_id, meeting_instance_id, segment_id, occurred_at, room_name, text_body, speaker_id, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                  (meeting_id, meeting_instance_id, segment_id, occurred_at, room_name, text_body, speaker_id, speaker_name, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (meeting_id, meeting_instance_id, segment_id) DO NOTHING
                 """, meeting.getId(), request.meetingInstanceId(), request.segmentId(), Timestamp.from(request.timestamp()),
-                request.roomName(), request.text(), request.speakerId(), Timestamp.from(Instant.now()));
+                request.roomName(), request.text(), request.speakerId(), request.speakerName(), Timestamp.from(Instant.now()));
         return new IngestResult(true);
     }
 
@@ -55,7 +55,8 @@ public class TranscriptIngestService {
                 && request.segmentId() != null && !request.segmentId().isBlank() && request.segmentId().length() <= 128
                 && request.timestamp() != null && request.text() != null && !request.text().isBlank()
                 && request.text().length() <= 20_000
-                && (request.speakerId() == null || request.speakerId().length() <= 256);
+                && (request.speakerId() == null || request.speakerId().length() <= 256)
+                && (request.speakerName() == null || request.speakerName().length() <= 256);
     }
 
     public record IngestResult(boolean accepted) { }

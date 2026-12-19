@@ -44,13 +44,14 @@ public class TranscriptReadService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
         return jdbc.query("""
-                SELECT occurred_at, text_body, speaker_id
+                SELECT occurred_at, text_body, speaker_id, speaker_name
                 FROM meeting_transcript_segment
                 WHERE meeting_id = ? AND (CAST(? AS TIMESTAMPTZ) IS NULL OR occurred_at > CAST(? AS TIMESTAMPTZ))
                 ORDER BY occurred_at ASC, segment_id ASC
                 LIMIT ?
                 """, (RowMapper<TranscriptSegment>) (rs, row) -> new TranscriptSegment(
-                rs.getObject("occurred_at", OffsetDateTime.class).toInstant(), rs.getString("text_body"), rs.getString("speaker_id")),
+                rs.getObject("occurred_at", OffsetDateTime.class).toInstant(), rs.getString("text_body"),
+                rs.getString("speaker_id"), rs.getString("speaker_name")),
                 meeting.getId(), after, after, Math.min(requestedLimit, MAX_LIMIT));
     }
 
@@ -59,5 +60,9 @@ public class TranscriptReadService {
         return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), provided.getBytes(StandardCharsets.UTF_8));
     }
 
-    public record TranscriptSegment(Instant timestamp, String text, String speakerId) { }
+    public record TranscriptSegment(Instant timestamp, String text, String speakerId, String speakerName) {
+        public TranscriptSegment(Instant timestamp, String text, String speakerId) {
+            this(timestamp, text, speakerId, null);
+        }
+    }
 }

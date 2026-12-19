@@ -31,7 +31,9 @@ public interface MeetingMapper extends BaseMapper<Meeting> {
     int updateSubjectAuthorized(@Param("room") String room, @Param("key") String key,
                                 @Param("status") String status, @Param("subject") String subject);
 
-    @Update("UPDATE meeting SET status = #{next} WHERE room_name = #{room} AND host_key = #{key} AND status = #{expected} "
+    @Update("UPDATE meeting SET status = #{next}, "
+            + "ended_at = CASE WHEN #{next} = 'ENDED' THEN COALESCE(ended_at, CURRENT_TIMESTAMP) ELSE ended_at END "
+            + "WHERE room_name = #{room} AND host_key = #{key} AND status = #{expected} "
             + "AND NOT EXISTS (SELECT 1 FROM meeting_host_authority WHERE room_name = #{room} AND state <> 'ACTIVE')")
     int updateStatusAuthorized(@Param("room") String room, @Param("key") String key,
                                @Param("expected") String expected, @Param("next") String next);
