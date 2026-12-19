@@ -34,7 +34,7 @@ class TranscriptIngestServiceTest {
     }
 
     @Test
-    void minutesSummaryUsesIndependentDisabledComposeDefaults() throws Exception {
+    void minutesSummaryDefaultsToEnabledWithExplicitKillSwitch() throws Exception {
         var sources = new YamlPropertySourceLoader().load("application", new ClassPathResource("application.yml"));
         var environment = new StandardEnvironment();
         sources.forEach(environment.getPropertySources()::addLast);
@@ -44,10 +44,24 @@ class TranscriptIngestServiceTest {
                 environment.getPropertySources());
         var binder = new Binder(ConfigurationPropertySources.get(environment), placeholders);
 
-        assertEquals(Boolean.FALSE, binder.bind("app.transcript.minutes.bailian-enabled", Boolean.class).get());
-        assertEquals(Boolean.FALSE, binder.bind("app.transcript.minutes.scheduler-enabled", Boolean.class).get());
+        assertEquals(Boolean.TRUE, binder.bind("app.ai-settings.minutes-enabled", Boolean.class).get());
+        assertEquals(Boolean.TRUE, binder.bind("app.transcript.minutes.bailian-enabled", Boolean.class).get());
+        assertEquals(Boolean.TRUE, binder.bind("app.transcript.minutes.scheduler-enabled", Boolean.class).get());
+        assertEquals(Boolean.TRUE, binder.bind("app.transcript.minutes.finalizer-enabled", Boolean.class).get());
         assertEquals("", binder.bind("app.transcript.minutes.bailian-api-key", String.class).get());
         assertEquals(60_000L, binder.bind("app.transcript.minutes.interval-ms", Long.class).get());
+
+        environment.getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
+                "kill-switch", java.util.Map.of(
+                        "MEETING_MINUTES_BAILIAN_ENABLED", "false",
+                        "MEETING_MINUTES_SCHEDULER_ENABLED", "false",
+                        "MEETING_MINUTES_FINALIZER_ENABLED", "false")));
+        var disabledBinder = new Binder(ConfigurationPropertySources.get(environment),
+                new org.springframework.boot.context.properties.bind.PropertySourcesPlaceholdersResolver(
+                        environment.getPropertySources()));
+        assertEquals(Boolean.FALSE, disabledBinder.bind("app.transcript.minutes.bailian-enabled", Boolean.class).get());
+        assertEquals(Boolean.FALSE, disabledBinder.bind("app.transcript.minutes.scheduler-enabled", Boolean.class).get());
+        assertEquals(Boolean.FALSE, disabledBinder.bind("app.transcript.minutes.finalizer-enabled", Boolean.class).get());
 
         environment.getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
                 "override", java.util.Map.of("BAILIAN_API_KEY", "summary-key")));

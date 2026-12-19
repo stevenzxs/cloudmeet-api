@@ -19,7 +19,7 @@ public class MeetingMinutesFinalizer {
     private final boolean enabled;
 
     public MeetingMinutesFinalizer(JdbcTemplate jdbc, MinutesProvider provider,
-            @org.springframework.beans.factory.annotation.Value("${app.transcript.minutes.finalizer-enabled:false}") boolean enabled) {
+            @org.springframework.beans.factory.annotation.Value("${app.transcript.minutes.finalizer-enabled:true}") boolean enabled) {
         this.jdbc = jdbc; this.provider = provider; this.enabled = enabled;
     }
 
